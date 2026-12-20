@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Maintenance line for Spring Boot 3.x. Only bug and security fixes are backported here;
+new features land in 3.x (Spring Boot 4).
+
 ## [2.0.0] - 2026-08-15
 
 Complete rewrite on MQTT 5 (Paho `mqttv5`) and `spring-messaging`. This is a breaking release;
@@ -74,5 +79,6 @@ apart from the new MQTT 5 additions.
 
 Last MQTT 3.1.1 release. See the [release notes](https://github.com/enesdurmus/mqtt-spring-boot-starter/releases).
 
+[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...2.x
 [2.0.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v2.0.0
 [1.1.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v1.1.0

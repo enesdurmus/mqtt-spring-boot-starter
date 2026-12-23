@@ -1,0 +1,43 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: A minimal listener, configuration or failing test. Logs at DEBUG for `io.github.enesdurmus.mqtt` help.
+      render: java
+    validations:
+      required: true
+  - type: input
+    id: starter-version
+    attributes:
+      label: Starter version
+      placeholder: 3.0.0
+    validations:
+      required: true
+  - type: input
+    id: boot-version
+    attributes:
+      label: Spring Boot version
+      placeholder: 4.0.0
+    validations:
+      required: true
+  - type: input
+    id: broker
+    attributes:
+      label: Broker and version
+      placeholder: Mosquitto 2.0.18
+  - type: input
+    id: java
+    attributes:
+      label: Java version
+      placeholder: "21"

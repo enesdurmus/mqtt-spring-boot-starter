@@ -220,6 +220,15 @@ class MqttIntegrationIT {
                 .untilAsserted(() -> assertThat(listeners.readings).extracting(Reading::sensor).contains("attic"));
     }
 
+    /** Regression test for #16. */
+    @Test
+    void sharedSubscriptionsReceiveMessagesPublishedOnThePlainTopic() {
+        mqtt.publish("jobs/42", "build", 1);
+
+        await().atMost(10, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(listeners.sharedGroup).containsExactly("jobs/42=build"));
+    }
+
     @Test
     void aStoppedListenerReceivesNothing() {
         MqttListenerContainer container = registry.getListenerContainer("stoppable");
@@ -262,12 +271,13 @@ class MqttIntegrationIT {
         final List<String> stoppable = new CopyOnWriteArrayList<>();
         final List<String> programmatic = new CopyOnWriteArrayList<>();
         final List<String> bindings = new CopyOnWriteArrayList<>();
+        final List<String> sharedGroup = new CopyOnWriteArrayList<>();
         final List<Exception> errors = new CopyOnWriteArrayList<>();
         final Map<String, String> userProperties = new ConcurrentHashMap<>();
 
         void clear() {
             List.of(readings, deviceEvents, sharedFirst, sharedSecond, texts, lateState,
-                    liveState, clearedState, retainFlags, stoppable, programmatic, bindings, errors)
+                    liveState, clearedState, retainFlags, stoppable, programmatic, bindings, sharedGroup, errors)
                     .forEach(List::clear);
             userProperties.clear();
         }
@@ -336,6 +346,11 @@ class MqttIntegrationIT {
         @MqttListener(topics = "meta/props", qos = 1)
         void onUserProperties(@Header(MqttHeaders.USER_PROPERTIES) Map<String, String> properties) {
             userProperties.putAll(properties);
+        }
+
+        @MqttListener(topics = "$share/workers/jobs/+", qos = 1)
+        void onSharedJob(@Topic String topic, @Payload String payload) {
+            sharedGroup.add(topic + "=" + payload);
         }
 
         @MqttListener(id = "stoppable", topics = "stoppable/topic", qos = 1)

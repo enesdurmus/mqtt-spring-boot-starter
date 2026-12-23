@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.0.0-RC1] - 2026-12-24
 
 Targets Spring Boot 4. Spring Boot 3.x users stay on 2.0.x, maintained on the `2.x` branch.
 See [Migrating from 2.x](docs/reference.md#migrating-from-2x).
@@ -78,6 +78,13 @@ See [Migrating from 2.x](docs/reference.md#migrating-from-2x).
 - Connect failures reported more than once no longer start parallel retry chains (#21).
 - Configuration and auto-configuration metadata are generated on JDK 23+, which no longer runs
   annotation processors found on the classpath implicitly.
+- Closing the application while a connect attempt is in progress no longer leaves the client open
+  and the `file` persistence directory locked (#66).
+
+## [2.0.1] - 2026-12-23
+
+Bug fixes from 3.0, backported to the Spring Boot 3 line. See the
+[2.x changelog](https://github.com/enesdurmus/mqtt-spring-boot-starter/blob/2.x/CHANGELOG.md#201---2026-12-23).
 
 ## [2.0.0] - 2026-08-15
 
@@ -149,6 +156,7 @@ apart from the new MQTT 5 additions.
 
 Last MQTT 3.1.1 release. See the [release notes](https://github.com/enesdurmus/mqtt-spring-boot-starter/releases).
 
-[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...HEAD
+[3.0.0-RC1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v3.0.0-RC1
+[2.0.1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v2.0.0
 [1.1.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v1.1.0

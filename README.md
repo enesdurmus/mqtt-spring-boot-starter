@@ -135,6 +135,19 @@ Every listener subscribed to a filter receives every message. The starter keeps 
 subscription per filter, merges the listeners' options, fans messages out, and only unsubscribes
 once the last listener is gone.
 
+### Shared subscriptions
+
+To spread a stream across several instances of a service, subscribe through an MQTT 5 shared
+subscription. The broker hands each message to one subscriber of the group:
+
+```java
+@MqttListener(topics = "$share/order-workers/orders/+/created", qos = 1)
+void onOrderCreated(@Topic String topic, @Payload Order order) { }
+```
+
+`@Topic` binds the topic the message was published on (`orders/17/created`), not the filter.
+`noLocal` is not allowed on shared subscriptions (MQTT-3.8.3-4); invalid filters fail at startup.
+
 ## Retained messages
 
 Retained messages are the broker's last-known-value store: a subscriber receives the retained

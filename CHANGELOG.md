@@ -14,6 +14,9 @@ See [Migrating from 2.x](README.md#migrating-from-2x).
 - **Spring Boot 4 and Spring Framework 7** are the new baseline.
 - `MqttConnectionListener`s are notified on a dedicated thread instead of Paho's callback thread.
 - `MqttConnection.getConnectionEpoch()` identifies the current broker connection.
+- `MqttConnection.isConnected()` turns true once the broker's CONNACK has been processed, not
+  merely once the socket is up. `MqttConnection.isSubscriptionIdentifiersAvailable()` reports what
+  the broker announced.
 - The default `MqttListenerContainerFactory` is now the public `DefaultMqttListenerContainerFactory`,
   which owns the listener thread pool.
 - **Jackson 3** is the default JSON library; the converter picks up the application's `JsonMapper`.
@@ -27,6 +30,9 @@ See [Migrating from 2.x](README.md#migrating-from-2x).
 
 ### Fixed
 
+- Overlapping topic filters no longer receive the same message twice when the broker sends one
+  copy per matching subscription. Subscriptions carry MQTT 5 subscription identifiers whenever
+  the broker supports them, and messages are routed by those identifiers (#18).
 - The starter no longer declares `mqttListenerTaskExecutor` and `mqttTaskScheduler` beans, which
   made Spring Boot back off `applicationTaskExecutor` and `taskScheduler` and ran the
   application's `@Async` and `@Scheduled` work on MQTT threads (#15). Declaring a bean under

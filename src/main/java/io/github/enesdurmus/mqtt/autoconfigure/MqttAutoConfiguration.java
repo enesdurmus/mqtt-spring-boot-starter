@@ -78,7 +78,6 @@ public class MqttAutoConfiguration {
     private static final String JACKSON_3 = "tools.jackson.databind.json.JsonMapper";
     private static final String JACKSON_2 = "com.fasterxml.jackson.databind.ObjectMapper";
 
-
     @Bean
     @ConditionalOnMissingBean
     public MqttConnection mqttConnection(MqttProperties properties,
@@ -94,7 +93,6 @@ public class MqttAutoConfiguration {
         MqttConnectionSettings settings = buildSettings(properties);
         try {
             MqttAsyncClient client = new MqttAsyncClient(properties.getUrl(), clientId, new MemoryPersistence());
-            // No scheduler bean by default: the connection owns a thread of its own.
             return new MqttConnection(clientId, client, options, settings, taskScheduler.getIfAvailable(), null);
         } catch (MqttException e) {
             throw new MqttConnectionException(
@@ -159,11 +157,6 @@ public class MqttAutoConfiguration {
         return new MqttListenerEndpointRegistry();
     }
 
-    /**
-     * The listener thread pool lives inside the factory, not as an {@code Executor} bean, which
-     * would make Spring Boot back off its {@code applicationTaskExecutor}. A {@code TaskExecutor}
-     * bean named {@value MqttBeanNames#LISTENER_TASK_EXECUTOR} is used instead when declared.
-     */
     @Bean
     @ConditionalOnMissingBean(MqttListenerContainerFactory.class)
     DefaultMqttListenerContainerFactory mqttListenerContainerFactory(
@@ -207,7 +200,6 @@ public class MqttAutoConfiguration {
         return factory;
     }
 
-    /** Jackson 3, Spring Boot 4's default. Uses the application's {@code JsonMapper} when there is one. */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = JACKSON_3)
     static class JacksonConverterConfiguration {
@@ -221,7 +213,6 @@ public class MqttAutoConfiguration {
         }
     }
 
-    /** Jackson 2, only when it is the sole Jackson on the classpath. */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(name = JACKSON_2)
     @ConditionalOnMissingClass(JACKSON_3)
@@ -306,6 +297,5 @@ public class MqttAutoConfiguration {
         }
         return "spring-mqtt-" + UUID.randomUUID().toString().substring(0, 8);
     }
-
 
 }

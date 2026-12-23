@@ -16,6 +16,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -43,7 +45,7 @@ class DefaultMqttSubscriptionManagerTests {
 
     private List<MqttSubscription> subscriptions() {
         ArgumentCaptor<MqttSubscription> captor = ArgumentCaptor.forClass(MqttSubscription.class);
-        verify(connection, org.mockito.Mockito.atLeastOnce()).subscribe(captor.capture());
+        verify(connection, org.mockito.Mockito.atLeastOnce()).subscribe(captor.capture(), nullable(Integer.class));
         return captor.getAllValues();
     }
 
@@ -102,7 +104,7 @@ class DefaultMqttSubscriptionManagerTests {
         manager.subscribe("t", MqttSubscriptionOptions.of(1), message -> {
         });
 
-        verify(connection, times(1)).subscribe(any());
+        verify(connection, times(1)).subscribe(any(), nullable(Integer.class));
     }
 
     @Test
@@ -201,7 +203,7 @@ class DefaultMqttSubscriptionManagerTests {
 
         manager.onConnected(false);
 
-        verify(connection, times(1)).subscribe(any());
+        verify(connection, times(1)).subscribe(any(), nullable(Integer.class));
     }
 
     @Test
@@ -210,7 +212,7 @@ class DefaultMqttSubscriptionManagerTests {
 
         manager.subscribe("a", MqttSubscriptionOptions.of(1), message -> {
         });
-        verify(connection, never()).subscribe(any());
+        verify(connection, never()).subscribe(any(), nullable(Integer.class));
 
         when(connection.isConnected()).thenReturn(true);
         when(connection.getConnectionEpoch()).thenReturn(1L);
@@ -236,7 +238,7 @@ class DefaultMqttSubscriptionManagerTests {
 
     @Test
     void aSubscribeInterruptedByADisconnectIsAppliedOnReconnect() {
-        when(connection.subscribe(any()))
+        when(connection.subscribe(any(), nullable(Integer.class)))
                 .thenAnswer(invocation -> {
                     when(connection.isConnected()).thenReturn(false);
                     throw new MqttSubscriptionException("connection lost");
@@ -250,12 +252,12 @@ class DefaultMqttSubscriptionManagerTests {
         when(connection.getConnectionEpoch()).thenReturn(1L);
         manager.onConnected(true);
 
-        verify(connection, times(2)).subscribe(any());
+        verify(connection, times(2)).subscribe(any(), nullable(Integer.class));
     }
 
     @Test
     void aBrokerRejectionFailsTheSubscribeAndLeavesNothingBehind() throws Exception {
-        when(connection.subscribe(any())).thenThrow(new MqttSubscriptionException("not authorized"));
+        when(connection.subscribe(any(), nullable(Integer.class))).thenThrow(new MqttSubscriptionException("not authorized"));
         List<Message<?>> received = new ArrayList<>();
 
         assertThatThrownBy(() -> manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, received::add))
@@ -285,7 +287,7 @@ class DefaultMqttSubscriptionManagerTests {
         manager.subscribe("b", MqttSubscriptionOptions.DEFAULTS, message -> {
         });
         when(connection.getConnectionEpoch()).thenReturn(1L);
-        when(connection.subscribe(any()))
+        when(connection.subscribe(any(), nullable(Integer.class)))
                 .thenThrow(new MqttSubscriptionException("timeout"))
                 .thenReturn(null);
 
@@ -326,7 +328,7 @@ class DefaultMqttSubscriptionManagerTests {
                 .isThrownBy(() -> manager.subscribe("$share/g/a", noLocal, message -> {
                 }))
                 .withMessageContaining("MQTT-3.8.3-4");
-        verify(connection, never()).subscribe(any());
+        verify(connection, never()).subscribe(any(), nullable(Integer.class));
     }
 
     @Test
@@ -334,6 +336,93 @@ class DefaultMqttSubscriptionManagerTests {
         org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
                 .isThrownBy(() -> manager.subscribe("a/#/b", MqttSubscriptionOptions.DEFAULTS, message -> {
                 }));
-        verify(connection, never()).subscribe(any());
+        verify(connection, never()).subscribe(any(), nullable(Integer.class));
+    }
+
+    private void deliver(String topic, String payload, Integer... subscriptionIdentifiers) throws Exception {
+        org.eclipse.paho.mqttv5.common.MqttMessage message =
+                new org.eclipse.paho.mqttv5.common.MqttMessage(payload.getBytes(StandardCharsets.UTF_8));
+        org.eclipse.paho.mqttv5.common.packet.MqttProperties properties =
+                new org.eclipse.paho.mqttv5.common.packet.MqttProperties();
+        properties.setSubscriptionIdentifiers(List.of(subscriptionIdentifiers));
+        message.setProperties(properties);
+        router().messageArrived(topic, message);
+    }
+
+    private List<Integer> identifiers() {
+        ArgumentCaptor<Integer> captor = ArgumentCaptor.forClass(Integer.class);
+        verify(connection, org.mockito.Mockito.atLeastOnce()).subscribe(any(), captor.capture());
+        return captor.getAllValues();
+    }
+
+    @Test
+    void withoutBrokerSupportNoIdentifierIsSent() {
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+
+        verify(connection).subscribe(any(), eq(null));
+    }
+
+    @Test
+    void eachFilterGetsAnIdentifierOfItsOwnThatSurvivesReconnects() {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        manager.subscribe("a/#", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        manager.subscribe("a/b", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        manager.subscribe("a/b", MqttSubscriptionOptions.of(1), message -> {
+        });
+
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        manager.onConnected(true);
+
+        List<Integer> sent = identifiers();
+        assertThat(sent).doesNotContainNull();
+        assertThat(sent.get(0)).isNotEqualTo(sent.get(1));
+        assertThat(sent.get(2)).as("options update keeps the identifier").isEqualTo(sent.get(1));
+        assertThat(sent.subList(3, 5)).containsExactlyInAnyOrder(sent.get(0), sent.get(1));
+    }
+
+    @Test
+    void overlappingFiltersReceiveOneCopyEachWhenTheBrokerSendsACopyPerSubscription() throws Exception {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        List<Message<?>> wide = new ArrayList<>();
+        List<Message<?>> narrow = new ArrayList<>();
+        manager.subscribe("a/#", MqttSubscriptionOptions.DEFAULTS, wide::add);
+        manager.subscribe("a/b", MqttSubscriptionOptions.DEFAULTS, narrow::add);
+        List<Integer> ids = identifiers();
+
+        deliver("a/b", "x", ids.get(0));
+        deliver("a/b", "x", ids.get(1));
+
+        assertThat(wide).hasSize(1);
+        assertThat(narrow).hasSize(1);
+    }
+
+    @Test
+    void oneCopyCarryingSeveralIdentifiersReachesEachOfThem() throws Exception {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        List<Message<?>> wide = new ArrayList<>();
+        List<Message<?>> narrow = new ArrayList<>();
+        manager.subscribe("a/#", MqttSubscriptionOptions.DEFAULTS, wide::add);
+        manager.subscribe("a/b", MqttSubscriptionOptions.DEFAULTS, narrow::add);
+        List<Integer> ids = identifiers();
+
+        deliver("a/b", "x", ids.get(0), ids.get(1));
+
+        assertThat(wide).hasSize(1);
+        assertThat(narrow).hasSize(1);
+    }
+
+    @Test
+    void anIdentifierLeftOverFromAnEarlierSessionCannotMisrouteAMessage() throws Exception {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        List<Message<?>> received = new ArrayList<>();
+        manager.subscribe("orders/#", MqttSubscriptionOptions.DEFAULTS, received::add);
+        int ordersIdentifier = identifiers().get(0);
+
+        deliver("invoices/1", "x", ordersIdentifier);
+
+        assertThat(received).isEmpty();
     }
 }

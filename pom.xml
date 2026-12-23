@@ -118,8 +118,6 @@
             <artifactId>jackson-databind</artifactId>
             <optional>true</optional>
         </dependency>
-        <!-- Optional: health contribution, active only when the application uses Spring Boot's
-             health support (spring-boot-health, pulled in by actuator). -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-health</artifactId>
@@ -167,9 +165,6 @@
                         <compilerArgs>
                             <arg>-Xlint:all,-processing</arg>
                         </compilerArgs>
-                        <!-- Declared explicitly: since JDK 23 javac no longer runs processors it
-                             merely finds on the classpath, which would silently drop the
-                             configuration and auto-configuration metadata from the jar. -->
                         <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
                         <annotationProcessorPaths>
                             <path>

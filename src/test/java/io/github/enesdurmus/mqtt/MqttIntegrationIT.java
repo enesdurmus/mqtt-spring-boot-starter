@@ -220,7 +220,17 @@ class MqttIntegrationIT {
                 .untilAsserted(() -> assertThat(listeners.readings).extracting(Reading::sensor).contains("attic"));
     }
 
-    /** Regression test for #16. */
+    @Test
+    void overlappingFiltersEachReceiveAMessageExactlyOnce() {
+        mqtt.publish("overlap/a", "once", 1);
+        mqtt.publish("overlap/barrier", "barrier", 1);
+
+        await().atMost(10, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(listeners.overlapWide).contains("barrier"));
+        assertThat(listeners.overlapWide).containsExactly("once", "barrier");
+        assertThat(listeners.overlapNarrow).containsExactly("once");
+    }
+
     @Test
     void sharedSubscriptionsReceiveMessagesPublishedOnThePlainTopic() {
         mqtt.publish("jobs/42", "build", 1);
@@ -272,12 +282,15 @@ class MqttIntegrationIT {
         final List<String> programmatic = new CopyOnWriteArrayList<>();
         final List<String> bindings = new CopyOnWriteArrayList<>();
         final List<String> sharedGroup = new CopyOnWriteArrayList<>();
+        final List<String> overlapWide = new CopyOnWriteArrayList<>();
+        final List<String> overlapNarrow = new CopyOnWriteArrayList<>();
         final List<Exception> errors = new CopyOnWriteArrayList<>();
         final Map<String, String> userProperties = new ConcurrentHashMap<>();
 
         void clear() {
             List.of(readings, deviceEvents, sharedFirst, sharedSecond, texts, lateState,
-                    liveState, clearedState, retainFlags, stoppable, programmatic, bindings, sharedGroup, errors)
+                    liveState, clearedState, retainFlags, stoppable, programmatic, bindings, sharedGroup,
+                    overlapWide, overlapNarrow, errors)
                     .forEach(List::clear);
             userProperties.clear();
         }
@@ -346,6 +359,16 @@ class MqttIntegrationIT {
         @MqttListener(topics = "meta/props", qos = 1)
         void onUserProperties(@Header(MqttHeaders.USER_PROPERTIES) Map<String, String> properties) {
             userProperties.putAll(properties);
+        }
+
+        @MqttListener(topics = "overlap/#", qos = 1)
+        void onOverlapWide(@Payload String payload) {
+            overlapWide.add(payload);
+        }
+
+        @MqttListener(topics = "overlap/a", qos = 1)
+        void onOverlapNarrow(@Payload String payload) {
+            overlapNarrow.add(payload);
         }
 
         @MqttListener(topics = "$share/workers/jobs/+", qos = 1)

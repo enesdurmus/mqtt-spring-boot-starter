@@ -39,7 +39,7 @@ class MqttConnectionTests {
     @BeforeEach
     void setUp() throws Exception {
         client = mock(MqttAsyncClient.class);
-        when(client.connect(any(MqttConnectionOptions.class))).thenReturn(mock(IMqttToken.class));
+        when(client.connect(any(MqttConnectionOptions.class), any(), any())).thenReturn(mock(IMqttToken.class));
         connection = connection(false, Runnable::run);
     }
 
@@ -54,7 +54,7 @@ class MqttConnectionTests {
     }
 
     private void brokerUnreachable() throws MqttException {
-        when(client.connect(any(MqttConnectionOptions.class)))
+        when(client.connect(any(MqttConnectionOptions.class), any(), any()))
                 .thenThrow(new MqttException(MqttClientException.REASON_CODE_SERVER_CONNECT_ERROR));
     }
 
@@ -156,12 +156,12 @@ class MqttConnectionTests {
     void startDoesNotConnectOnTheCallingThreadUnlessFailFast() throws Exception {
         connection.start();
 
-        verify(client, never()).connect(any(MqttConnectionOptions.class));
+        verify(client, never()).connect(any(MqttConnectionOptions.class), any(), any());
         assertThat(scheduler.pending()).isEqualTo(1);
 
         scheduler.runPending();
 
-        verify(client).connect(any(MqttConnectionOptions.class));
+        verify(client).connect(any(MqttConnectionOptions.class), any(), any());
     }
 
     @Test
@@ -172,7 +172,7 @@ class MqttConnectionTests {
         scheduler.runPending();
         scheduler.runPending();
 
-        verify(client, times(2)).connect(any(MqttConnectionOptions.class));
+        verify(client, times(2)).connect(any(MqttConnectionOptions.class), any(), any());
         assertThat(scheduler.pending()).isEqualTo(1);
     }
 
@@ -252,7 +252,7 @@ class MqttConnectionTests {
                 MqttConnectionSettings.builder("tcp://localhost:1883").build());
 
         standalone.start();
-        verify(client, org.mockito.Mockito.timeout(5_000)).connect(any(MqttConnectionOptions.class));
+        verify(client, org.mockito.Mockito.timeout(5_000)).connect(any(MqttConnectionOptions.class), any(), any());
         standalone.destroy();
 
         assertThat(Thread.getAllStackTraces().keySet())
@@ -268,5 +268,76 @@ class MqttConnectionTests {
             Thread.currentThread().interrupt();
         }
         return thread.isAlive();
+    }
+
+    private void brokerAccepts(org.eclipse.paho.mqttv5.common.packet.MqttProperties connack) throws Exception {
+        IMqttToken token = mock(IMqttToken.class);
+        when(token.getResponseProperties()).thenReturn(connack);
+        java.util.concurrent.atomic.AtomicBoolean connected = new java.util.concurrent.atomic.AtomicBoolean();
+        when(client.isConnected()).thenAnswer(invocation -> connected.get());
+        when(client.connect(any(MqttConnectionOptions.class), any(), any())).thenAnswer(invocation -> {
+            connected.set(true);
+            invocation.<org.eclipse.paho.mqttv5.client.MqttActionListener>getArgument(2).onSuccess(token);
+            return token;
+        });
+    }
+
+    @Test
+    void isNotConnectedUntilTheConnackHasBeenProcessed() throws Exception {
+        when(client.isConnected()).thenReturn(true);
+        assertThat(connection.isConnected()).as("socket up, CONNACK not processed").isFalse();
+
+        brokerAccepts(new org.eclipse.paho.mqttv5.common.packet.MqttProperties());
+        connection.start();
+        scheduler.runPending();
+
+        assertThat(connection.isConnected()).isTrue();
+    }
+
+    @Test
+    void subscriptionIdentifiersFollowTheConnack() throws Exception {
+        org.eclipse.paho.mqttv5.common.packet.MqttProperties connack =
+                new org.eclipse.paho.mqttv5.common.packet.MqttProperties();
+        connack.setSubscriptionIdentifiersAvailable(false);
+        brokerAccepts(connack);
+        assertThat(connection.isSubscriptionIdentifiersAvailable()).isFalse();
+
+        connection.start();
+        scheduler.runPending();
+        assertThat(connection.isSubscriptionIdentifiersAvailable()).isFalse();
+
+        connack.setSubscriptionIdentifiersAvailable(true);
+        brokerAccepts(connack);
+        MqttConnection supported = connection(false, Runnable::run);
+        supported.start();
+        scheduler.runPending();
+        assertThat(supported.isSubscriptionIdentifiersAvailable()).isTrue();
+    }
+
+    @Test
+    void subscriptionIdentifiersCanBeTurnedOffInTheOptions() throws Exception {
+        brokerAccepts(new org.eclipse.paho.mqttv5.common.packet.MqttProperties());
+        MqttConnectionOptions options = new MqttConnectionOptions();
+        options.setUseSubscriptionIdentifiers(false);
+        MqttConnection disabled = new MqttConnection("client-1", client, options,
+                MqttConnectionSettings.builder("tcp://localhost:1883").build(), scheduler, Runnable::run);
+
+        disabled.start();
+        scheduler.runPending();
+
+        assertThat(disabled.isSubscriptionIdentifiersAvailable()).isFalse();
+    }
+
+    @Test
+    void aSubscriptionIdentifierIsSentAsASubscribeProperty() throws Exception {
+        IMqttToken token = mock(IMqttToken.class);
+        ArgumentCaptor<org.eclipse.paho.mqttv5.common.packet.MqttProperties> properties =
+                ArgumentCaptor.forClass(org.eclipse.paho.mqttv5.common.packet.MqttProperties.class);
+        when(client.subscribe(any(org.eclipse.paho.mqttv5.common.MqttSubscription[].class), any(), any(),
+                properties.capture())).thenReturn(token);
+
+        connection.subscribe(new org.eclipse.paho.mqttv5.common.MqttSubscription("a", 1), 7);
+
+        assertThat(properties.getValue().getSubscriptionIdentifier()).isEqualTo(7);
     }
 }

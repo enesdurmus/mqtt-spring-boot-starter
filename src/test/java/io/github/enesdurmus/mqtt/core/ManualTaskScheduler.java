@@ -11,17 +11,14 @@ import java.util.concurrent.Delayed;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-/** A {@link TaskScheduler} that only runs tasks when the test says so. */
 final class ManualTaskScheduler implements TaskScheduler {
 
     private final List<Task> tasks = new ArrayList<>();
 
-    /** Tasks scheduled and neither run nor cancelled yet. */
     synchronized int pending() {
         return (int) tasks.stream().filter(task -> !task.isDone()).count();
     }
 
-    /** Runs the tasks pending right now; tasks they schedule stay pending. */
     void runPending() {
         List<Task> due;
         synchronized (this) {

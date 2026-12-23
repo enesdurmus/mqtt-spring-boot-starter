@@ -6,6 +6,7 @@ import io.github.enesdurmus.mqtt.MqttSubscriptionException;
 
 import org.eclipse.paho.mqttv5.client.IMqttMessageListener;
 import org.eclipse.paho.mqttv5.client.IMqttToken;
+import org.eclipse.paho.mqttv5.client.MqttActionListener;
 import org.eclipse.paho.mqttv5.client.MqttAsyncClient;
 import org.eclipse.paho.mqttv5.client.MqttCallback;
 import org.eclipse.paho.mqttv5.client.MqttClientException;
@@ -61,15 +62,13 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
 
     private volatile @Nullable IMqttMessageListener messageListener;
 
+    private volatile @Nullable Boolean subscriptionIdentifiersAvailable;
+
     private final Object lifecycleMonitor = new Object();
     private volatile boolean running;
     private volatile boolean everConnected;
     private @Nullable ScheduledFuture<?> pendingConnect;
 
-    /**
-     * Creates a connection that runs its connect attempts and notifies its listeners on threads
-     * of its own, stopped on {@link #destroy()}.
-     */
     public MqttConnection(String clientId,
                           MqttAsyncClient client,
                           MqttConnectionOptions options,
@@ -77,11 +76,6 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         this(clientId, client, options, settings, null, null);
     }
 
-    /**
-     * Creates a connection that notifies its listeners on a thread of its own.
-     *
-     * @param scheduler runs the background connect attempts
-     */
     public MqttConnection(String clientId,
                           MqttAsyncClient client,
                           MqttConnectionOptions options,
@@ -90,15 +84,6 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         this(clientId, client, options, settings, scheduler, null);
     }
 
-    /**
-     * Creates a connection that notifies its listeners through {@code eventExecutor}.
-     *
-     * @param scheduler     runs the background connect attempts. {@code null} creates a single
-     *                      dedicated thread, stopped on {@link #destroy()}.
-     * @param eventExecutor runs listener notifications; must run tasks one at a time, in
-     *                      submission order. {@code null} creates a single dedicated thread,
-     *                      stopped on {@link #destroy()}.
-     */
     public MqttConnection(String clientId,
                           MqttAsyncClient client,
                           MqttConnectionOptions options,
@@ -157,16 +142,13 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     }
 
     public boolean isConnected() {
-        return client.isConnected();
+        return client.isConnected() && subscriptionIdentifiersAvailable != null;
     }
 
-    /**
-     * Identifies the current broker connection. The value moves on every time a connection ends
-     * — lost, closed by the broker or stopped — and therefore before the next one is established,
-     * so anything sent while connected is sent under the epoch of the connection that carried it.
-     * Work tied to a connection, subscriptions above all, can record the epoch it was done under
-     * and redo it once the epoch has moved on.
-     */
+    public boolean isSubscriptionIdentifiersAvailable() {
+        return options.useSubscriptionIdentifiers() && Boolean.TRUE.equals(subscriptionIdentifiersAvailable);
+    }
+
     public long getConnectionEpoch() {
         return connectionEpoch.get();
     }
@@ -252,17 +234,19 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         this.messageListener = messageListener;
     }
 
-    /**
-     * Subscribes and waits for the broker's acknowledgement.
-     *
-     * @throws MqttSubscriptionException if the client is not connected, the acknowledgement does
-     *                                   not arrive within {@code action-timeout}, or the broker
-     *                                   rejects the subscription
-     */
     public IMqttToken subscribe(MqttSubscription subscription) {
+        return subscribe(subscription, null);
+    }
+
+    public IMqttToken subscribe(MqttSubscription subscription, @Nullable Integer subscriptionIdentifier) {
         Assert.notNull(subscription, "subscription must not be null");
+        org.eclipse.paho.mqttv5.common.packet.MqttProperties properties = null;
+        if (subscriptionIdentifier != null) {
+            properties = new org.eclipse.paho.mqttv5.common.packet.MqttProperties();
+            properties.setSubscriptionIdentifier(subscriptionIdentifier);
+        }
         try {
-            IMqttToken token = client.subscribe(new MqttSubscription[]{subscription}, null, null, null);
+            IMqttToken token = client.subscribe(new MqttSubscription[]{subscription}, null, null, properties);
             token.waitForCompletion(settings.getActionTimeout().toMillis());
             verifyGranted(subscription, token);
             return token;
@@ -310,7 +294,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
 
     private void connectOrFail() {
         try {
-            client.connect(options).waitForCompletion(settings.getConnectionTimeout().toMillis());
+            client.connect(options, null, connackListener).waitForCompletion(settings.getConnectionTimeout().toMillis());
         } catch (MqttException e) {
             synchronized (lifecycleMonitor) {
                 running = false;
@@ -344,7 +328,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
             return;
         }
         try {
-            client.connect(options).waitForCompletion(settings.getConnectionTimeout().toMillis());
+            client.connect(options, null, connackListener).waitForCompletion(settings.getConnectionTimeout().toMillis());
         } catch (MqttException e) {
             if (e.getReasonCode() == MqttClientException.REASON_CODE_CLIENT_CONNECTED) {
                 return;
@@ -358,6 +342,19 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
             scheduleConnect(settings.getConnectRetryInterval());
         }
     }
+
+    private final MqttActionListener connackListener = new MqttActionListener() {
+
+        @Override
+        public void onSuccess(IMqttToken token) {
+            org.eclipse.paho.mqttv5.common.packet.MqttProperties connack = token.getResponseProperties();
+            subscriptionIdentifiersAvailable = connack == null || connack.isSubscriptionIdentifiersAvailable();
+        }
+
+        @Override
+        public void onFailure(IMqttToken token, Throwable exception) {
+        }
+    };
 
     private void forceDisconnect() {
         try {
@@ -400,7 +397,6 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
             log.warn("MQTT client [{}] disconnected: {}", clientId,
                     response.getReasonString() != null ? response.getReasonString() : String.valueOf(cause));
             notifyListeners("disconnect", listener -> listener.onDisconnected(cause));
-            // Paho's automatic reconnect only engages after a first successful connect.
             if (!everConnected) {
                 scheduleConnect(settings.getConnectRetryInterval());
             }

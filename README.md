@@ -41,6 +41,13 @@ EMQX, VerneMQ, AWS IoT Core). Jackson is optional: JSON payloads need Jackson 3
 (`tools.jackson.core:jackson-databind`, which `spring-boot-starter-json` brings), or Jackson 2 when it
 is the only Jackson on the classpath. GraalVM native images are supported out of the box.
 
+The MQTT client underneath is [Eclipse Paho](https://github.com/eclipse-paho/paho.mqtt.java) MQTT v5,
+version 1.2.5, which has had no release for several years. `@MqttListener`, `MqttOperations` and
+the message headers do not expose Paho types. `MqttConnectionOptionsCustomizer`, an
+`MqttClientPersistence` bean and `MqttConnection` do, and would change if the client were
+replaced. Follow [#28](https://github.com/enesdurmus/mqtt-spring-boot-starter/issues/28) for that
+decision.
+
 ## Packages
 
 | Package | Contents |
@@ -394,8 +401,56 @@ MqttConnectionOptionsCustomizer tlsCustomizer(SSLContext sslContext) {
 
 ## Actuator
 
-With `spring-boot-starter-actuator` (or `spring-boot-health`) on the classpath, `/actuator/health` reports the connection and
-every listener. Disable with `management.health.mqtt.enabled: false`.
+With `spring-boot-starter-actuator` (or `spring-boot-health`) on the classpath, `/actuator/health`
+gets an `mqtt` component. It is `UP` while the client is connected and `DOWN` otherwise, with
+the client id and the state of every listener as details. Disable it with
+`management.health.mqtt.enabled: false`.
+
+### Kubernetes probes
+
+A broker outage should take the pod out of rotation, not restart it. Restarting does not bring
+the broker back, and the client already reconnects on its own. Add `mqtt` to the readiness group
+only:
+
+```yaml
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,mqtt
+```
+
+Point the liveness probe at `/actuator/health/liveness`, which only reports `livenessState`. Do
+not point it at `/actuator/health`, which includes `mqtt`. If the application serves traffic that
+does not need the broker, keep `mqtt` out of readiness as well.
+
+## Delivery guarantees
+
+**Receiving**
+
+- QoS 0 messages are delivered at most once.
+- A QoS 1 or 2 message is acknowledged once it is handed to the listener pool, not once the
+  listener returns. A message still queued or running when the process dies is not redelivered.
+  See [When listeners fall behind](#when-listeners-fall-behind).
+- A listener that throws does not cause a redelivery. The message goes to the error handler,
+  which is the place to dead-letter it.
+- QoS 1 may deliver a message more than once. `MqttHeaders.DUPLICATE` marks a redelivery the
+  broker knows about, and listeners should be idempotent.
+- The broker queues messages for a client that is offline only within a persistent session; see
+  [Persistent sessions](#persistent-sessions).
+
+**Publishing**
+
+- With `mqtt.publisher.await-delivery: true` (the default), a QoS 1 or 2 publish returns once the
+  broker acknowledges it. Any failure raises `MqttPublishException`. A timeout
+  (`mqtt.action-timeout`) means the outcome is unknown: the message may still arrive.
+- Publishing while disconnected fails immediately with `MqttPublishException`. Nothing is buffered
+  for later.
+- With `await-delivery: false`, `publish` returns as soon as the client has queued the message,
+  and later failures are not reported.
 
 ## Migrating from 2.x
 

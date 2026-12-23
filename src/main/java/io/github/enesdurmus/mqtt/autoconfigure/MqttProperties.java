@@ -1,6 +1,5 @@
 package io.github.enesdurmus.mqtt.autoconfigure;
 
-import io.github.enesdurmus.mqtt.annotation.Topic;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.jspecify.annotations.Nullable;

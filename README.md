@@ -4,9 +4,8 @@
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.enesdurmus/mqtt-spring-boot-starter.svg)](https://central.sonatype.com/artifact/io.github.enesdurmus/mqtt-spring-boot-starter)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-MQTT 5 for Spring Boot, in the style of `@KafkaListener` and `@SqsListener`. Listen with an annotation,
-publish with a template. Spring messaging takes care of argument binding, JSON conversion and
-validation.
+MQTT 5 for Spring Boot. Listen with an annotation, publish with a template. Spring messaging takes
+care of argument binding, JSON conversion and validation.
 
 ```java
 @MqttListener(topics = "sensors/+/temperature", qos = 1)

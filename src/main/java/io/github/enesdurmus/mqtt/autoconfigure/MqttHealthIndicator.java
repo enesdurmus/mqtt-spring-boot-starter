@@ -4,8 +4,8 @@ import io.github.enesdurmus.mqtt.core.MqttConnection;
 import io.github.enesdurmus.mqtt.listener.MqttListenerContainer;
 import io.github.enesdurmus.mqtt.listener.MqttListenerEndpointRegistry;
 
-import org.springframework.boot.actuate.health.Health;
-import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
 
 import java.util.Map;
 import java.util.stream.Collectors;

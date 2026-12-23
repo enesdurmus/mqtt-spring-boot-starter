@@ -37,8 +37,9 @@ implementation 'io.github.enesdurmus:mqtt-spring-boot-starter:2.0.0'
 | 1.x | — | — | End of life (MQTT 3.1.1) |
 
 Requires a broker that speaks **MQTT 5** (Mosquitto 2.x, HiveMQ,
-EMQX, VerneMQ, AWS IoT Core). Jackson is optional — add `jackson-databind` only if you publish or
-consume object payloads as JSON. GraalVM native images are supported out of the box.
+EMQX, VerneMQ, AWS IoT Core). Jackson is optional: JSON payloads need Jackson 3
+(`tools.jackson.core:jackson-databind`, which `spring-boot-starter-json` brings), or Jackson 2 when it
+is the only Jackson on the classpath. GraalVM native images are supported out of the box.
 
 ## Packages
 
@@ -313,8 +314,20 @@ MqttConnectionOptionsCustomizer tlsCustomizer(SSLContext sslContext) {
 
 ## Actuator
 
-With `spring-boot-starter-actuator` on the classpath, `/actuator/health` reports the connection and
+With `spring-boot-starter-actuator` (or `spring-boot-health`) on the classpath, `/actuator/health` reports the connection and
 every listener. Disable with `management.health.mqtt.enabled: false`.
+
+## Migrating from 2.x
+
+3.0 moves to Spring Boot 4. Spring Boot 3 applications stay on 2.0.x.
+
+- **Jackson 3 is the default JSON library.** The converter uses the application's `JsonMapper`
+  bean, so `spring.jackson.*` settings apply as before. Jackson 2 is only used when Jackson 3 is
+  absent.
+- `JacksonMqttMessageConverterFactory.create(...)` now takes a Jackson 3 `JsonMapper`. The Jackson 2
+  variant moved to `Jackson2MqttMessageConverterFactory`, deprecated for removal.
+- `MqttHealthIndicator` implements Spring Boot 4's
+  `org.springframework.boot.health.contributor.HealthIndicator`.
 
 ## Migrating from 1.x
 

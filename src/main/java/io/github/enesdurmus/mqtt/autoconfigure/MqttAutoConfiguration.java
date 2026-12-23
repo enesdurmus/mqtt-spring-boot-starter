@@ -16,6 +16,7 @@ import io.github.enesdurmus.mqtt.listener.MqttListenerAnnotationBeanPostProcesso
 import io.github.enesdurmus.mqtt.listener.MqttListenerContainerFactory;
 import io.github.enesdurmus.mqtt.listener.MqttListenerEndpointRegistry;
 import io.github.enesdurmus.mqtt.listener.MqttListenerErrorHandler;
+import io.github.enesdurmus.mqtt.support.Jackson2MqttMessageConverterFactory;
 import io.github.enesdurmus.mqtt.support.JacksonMqttMessageConverterFactory;
 import io.github.enesdurmus.mqtt.support.MqttHeaderAccessorArgumentResolver;
 import io.github.enesdurmus.mqtt.support.MqttMessageConverters;
@@ -36,7 +37,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ImportRuntimeHints;
@@ -65,7 +65,9 @@ import java.util.UUID;
  * <p>Backs off entirely unless {@code mqtt.url} is set. Every bean is conditional, so any part
  * can be replaced by declaring a bean of the same type or name.
  */
-@AutoConfiguration(after = JacksonAutoConfiguration.class)
+@AutoConfiguration(afterName = {
+        "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration",
+        "org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration"})
 @ConditionalOnClass(MqttAsyncClient.class)
 @ConditionalOnProperty(prefix = "mqtt", name = "url")
 @EnableConfigurationProperties(MqttProperties.class)
@@ -73,6 +75,9 @@ import java.util.UUID;
 public class MqttAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(MqttAutoConfiguration.class);
+
+    private static final String JACKSON_3 = "tools.jackson.databind.json.JsonMapper";
+    private static final String JACKSON_2 = "com.fasterxml.jackson.databind.ObjectMapper";
 
 
     @Bean
@@ -205,21 +210,38 @@ public class MqttAutoConfiguration {
         return factory;
     }
 
+    /** Jackson 3, Spring Boot 4's default. Uses the application's {@code JsonMapper} when there is one. */
     @Configuration(proxyBeanMethods = false)
-    @ConditionalOnClass(name = "com.fasterxml.jackson.databind.ObjectMapper")
+    @ConditionalOnClass(name = JACKSON_3)
     static class JacksonConverterConfiguration {
 
         @Bean(name = MqttBeanNames.MESSAGE_CONVERTER)
         @ConditionalOnMissingBean(name = MqttBeanNames.MESSAGE_CONVERTER)
-        MessageConverter mqttMessageConverter(ObjectProvider<com.fasterxml.jackson.databind.ObjectMapper> mapper) {
+        MessageConverter mqttMessageConverter(ObjectProvider<tools.jackson.databind.json.JsonMapper> mapper) {
             List<MessageConverter> converters = MqttMessageConverters.defaults();
             converters.add(JacksonMqttMessageConverterFactory.create(mapper.getIfAvailable()));
             return new CompositeMessageConverter(converters);
         }
     }
 
+    /** Jackson 2, only when it is the sole Jackson on the classpath. */
     @Configuration(proxyBeanMethods = false)
-    @ConditionalOnMissingClass("com.fasterxml.jackson.databind.ObjectMapper")
+    @ConditionalOnClass(name = JACKSON_2)
+    @ConditionalOnMissingClass(JACKSON_3)
+    @SuppressWarnings("removal")
+    static class Jackson2ConverterConfiguration {
+
+        @Bean(name = MqttBeanNames.MESSAGE_CONVERTER)
+        @ConditionalOnMissingBean(name = MqttBeanNames.MESSAGE_CONVERTER)
+        MessageConverter mqttMessageConverter(ObjectProvider<com.fasterxml.jackson.databind.ObjectMapper> mapper) {
+            List<MessageConverter> converters = MqttMessageConverters.defaults();
+            converters.add(Jackson2MqttMessageConverterFactory.create(mapper.getIfAvailable()));
+            return new CompositeMessageConverter(converters);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnMissingClass({JACKSON_3, JACKSON_2})
     static class SimpleConverterConfiguration {
 
         @Bean(name = MqttBeanNames.MESSAGE_CONVERTER)

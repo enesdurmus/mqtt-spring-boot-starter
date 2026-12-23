@@ -11,14 +11,19 @@ import io.github.enesdurmus.mqtt.listener.MqttListenerErrorHandler;
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration;
+import org.springframework.messaging.converter.CompositeMessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
+import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.converter.MessageConverter;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -59,22 +64,52 @@ class MqttAutoConfigurationTests {
     @Test
     void startsWithoutJacksonOnTheClasspath() {
         runner.withPropertyValues(UNREACHABLE_BROKER)
-                .withClassLoader(new FilteredClassLoader("com.fasterxml.jackson.databind"))
+                .withClassLoader(new FilteredClassLoader("tools.jackson.databind", "com.fasterxml.jackson.databind"))
                 .run(context -> {
                     assertThat(context).hasNotFailed().hasBean("mqttMessageConverter");
                     MessageConverter converter = context.getBean("mqttMessageConverter", MessageConverter.class);
                     assertThat(converter.toMessage("plain", null)).isNotNull();
+                    assertThat(converters(converter)).hasSize(2);
                 });
     }
 
     @Test
-    void startsWithoutActuatorOnTheClasspath() {
+    void usesJackson3WhenPresent() {
+        runner.withPropertyValues(UNREACHABLE_BROKER)
+                .run(context -> assertThat(converters(context.getBean("mqttMessageConverter", MessageConverter.class)))
+                        .last().isInstanceOf(JacksonJsonMessageConverter.class));
+    }
+
+    @Test
+    @SuppressWarnings("removal")
+    void fallsBackToJackson2WhenItIsTheOnlyJackson() {
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(Jackson2AutoConfiguration.class, MqttAutoConfiguration.class))
+                .withPropertyValues(UNREACHABLE_BROKER)
+                .withClassLoader(new FilteredClassLoader("tools.jackson.databind"))
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    List<MessageConverter> converters =
+                            converters(context.getBean("mqttMessageConverter", MessageConverter.class));
+                    assertThat(converters).last().isInstanceOf(MappingJackson2MessageConverter.class);
+                    assertThat(((MappingJackson2MessageConverter) converters.get(converters.size() - 1)).getObjectMapper())
+                            .isSameAs(context.getBean(com.fasterxml.jackson.databind.ObjectMapper.class));
+                });
+    }
+
+    private static List<MessageConverter> converters(MessageConverter converter) {
+        assertThat(converter).isInstanceOf(CompositeMessageConverter.class);
+        return ((CompositeMessageConverter) converter).getConverters();
+    }
+
+    @Test
+    void startsWithoutHealthSupportOnTheClasspath() {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(
                         JacksonAutoConfiguration.class, MqttAutoConfiguration.class,
                         MqttHealthAutoConfiguration.class))
                 .withPropertyValues(UNREACHABLE_BROKER)
-                .withClassLoader(new FilteredClassLoader("org.springframework.boot.actuate"))
+                .withClassLoader(new FilteredClassLoader("org.springframework.boot.health"))
                 .run(context -> assertThat(context)
                         .hasNotFailed()
                         .hasSingleBean(MqttConnection.class)
@@ -82,7 +117,7 @@ class MqttAutoConfigurationTests {
     }
 
     @Test
-    void contributesAHealthIndicatorWhenActuatorIsPresent() {
+    void contributesAHealthIndicatorWhenHealthSupportIsPresent() {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(
                         JacksonAutoConfiguration.class, MqttAutoConfiguration.class,

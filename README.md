@@ -447,6 +447,9 @@ Unit tests (`*Tests`) run under Surefire in `test`; integration tests (`*IT`) ru
 `integration-test`, against a real HiveMQ broker via Testcontainers. They skip themselves when
 Docker is unavailable — pass `-Dmqtt.it.required=true` to turn that skip into a failure, as CI does.
 
+`verify` also checks formatting with Spotless (`./mvnw spotless:apply` fixes it) and writes a
+JaCoCo coverage report to `target/site/jacoco/`. The release profile builds Javadoc with doclint.
+
 Release notes live in [CHANGELOG.md](CHANGELOG.md); the release procedure in
 [RELEASING.md](RELEASING.md).
 

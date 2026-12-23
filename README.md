@@ -135,6 +135,12 @@ Every listener subscribed to a filter receives every message. The starter keeps 
 subscription per filter, merges the listeners' options, fans messages out, and only unsubscribes
 once the last listener is gone.
 
+Overlapping filters, such as `devices/#` and `devices/pump`, each receive a matching message
+exactly once. The starter tags every subscription with an MQTT 5 subscription identifier and routes
+by the identifiers the broker attaches. With a broker that does not support subscription
+identifiers, or with `MqttConnectionOptions.setUseSubscriptionIdentifiers(false)`, messages are
+routed by topic. A broker that then sends one copy per matching subscription delivers duplicates.
+
 ### Shared subscriptions
 
 To spread a stream across several instances of a service, subscribe through an MQTT 5 shared

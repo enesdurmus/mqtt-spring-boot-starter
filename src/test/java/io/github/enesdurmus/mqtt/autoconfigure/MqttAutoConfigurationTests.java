@@ -113,7 +113,6 @@ class MqttAutoConfigurationTests {
         return ((CompositeMessageConverter) converter).getConverters();
     }
 
-    /** Regression test for #15. */
     @Test
     void leavesSpringBootsTaskExecutorAndSchedulerInPlace() {
         new ApplicationContextRunner()
@@ -173,7 +172,6 @@ class MqttAutoConfigurationTests {
     static class SchedulingConfiguration {
     }
 
-    /** Regression test for #14. */
     @Test
     void startsWithListenersWhileTheBrokerIsUnreachable() {
         runner.withPropertyValues(UNREACHABLE_BROKER)

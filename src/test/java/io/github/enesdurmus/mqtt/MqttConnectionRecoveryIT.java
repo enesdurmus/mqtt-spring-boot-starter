@@ -28,11 +28,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-/**
- * Broker outages: the broker starting after the application, and the broker restarting with
- * no memory of the client's session. Both need a broker on a fixed port, so the application
- * can be configured before the broker exists and reach the replacement at the same address.
- */
 @EnabledIf("io.github.enesdurmus.mqtt.MqttIntegrationIT#dockerAvailable")
 class MqttConnectionRecoveryIT {
 
@@ -89,7 +84,6 @@ class MqttConnectionRecoveryIT {
         });
     }
 
-    /** Publishes until the listener reports the payload; the subscription may still be in flight. */
     private static void assertDelivered(AssertableApplicationContext context, String payload) {
         Received received = context.getBean(Received.class);
         MqttOperations mqtt = context.getBean(MqttOperations.class);

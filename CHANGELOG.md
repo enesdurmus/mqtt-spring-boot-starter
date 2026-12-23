@@ -9,6 +9,14 @@ All notable changes to this project are documented here. The format follows
 Targets Spring Boot 4. Spring Boot 3.x users stay on 2.0.x, maintained on the `2.x` branch.
 See [Migrating from 2.x](README.md#migrating-from-2x).
 
+### Added
+
+- `mqtt.persistence.type=file` and `mqtt.persistence.directory` keep in-flight QoS 1/2 messages on
+  disk. An `MqttClientPersistence` bean replaces the persistence entirely (#23).
+- A warning at startup when `mqtt.clean-start=false` or `mqtt.session-expiry-interval` is set
+  without `mqtt.client-id`. The random id makes the session impossible to resume and leaves it
+  behind on the broker (#24).
+
 ### Changed
 
 - **Spring Boot 4 and Spring Framework 7** are the new baseline.

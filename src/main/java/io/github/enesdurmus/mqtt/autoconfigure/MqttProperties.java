@@ -87,6 +87,7 @@ public class MqttProperties {
     private final Listener listener = new Listener();
     private final Publisher publisher = new Publisher();
     private final Will will = new Will();
+    private final Persistence persistence = new Persistence();
 
     public String getUrl() {
         return url;
@@ -240,6 +241,44 @@ public class MqttProperties {
 
     public Will getWill() {
         return will;
+    }
+
+    public Persistence getPersistence() {
+        return persistence;
+    }
+
+    public static class Persistence {
+
+        /**
+         * Where the client keeps in-flight QoS 1 and 2 messages. FILE keeps them across restarts,
+         * which only helps with a fixed client-id and clean-start false.
+         */
+        private Type type = Type.MEMORY;
+
+        /** Directory for FILE persistence. Defaults to the working directory. */
+        private String directory;
+
+        public Type getType() {
+            return type;
+        }
+
+        public void setType(Type type) {
+            this.type = type;
+        }
+
+        @Nullable
+        public String getDirectory() {
+            return directory;
+        }
+
+        public void setDirectory(String directory) {
+            this.directory = directory;
+        }
+
+        public enum Type {
+            MEMORY,
+            FILE
+        }
     }
 
     /** Thread pool that listener invocations run on. */

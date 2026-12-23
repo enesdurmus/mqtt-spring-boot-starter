@@ -81,6 +81,8 @@ That is the whole required configuration; the starter backs off entirely when `m
 | `mqtt.reconnect-min-delay` / `mqtt.reconnect-max-delay` | Reconnect backoff bounds | `1s` / `120s` |
 | `mqtt.receive-maximum` | Max in-flight QoS 1/2 messages towards this client | broker default |
 | `mqtt.maximum-packet-size` | Largest accepted packet, in bytes | broker default |
+| `mqtt.persistence.type` | Where in-flight QoS 1/2 messages are kept: `memory` or `file` | `memory` |
+| `mqtt.persistence.directory` | Directory for `file` persistence | working directory |
 | `mqtt.listener.concurrency` | Core listener threads | `3` |
 | `mqtt.listener.max-concurrency` | Max listener threads | `concurrency * 2` |
 | `mqtt.listener.queue-capacity` | Queued messages awaiting a thread | `100` |
@@ -342,6 +344,25 @@ MqttConnectionListener connectionLogger() {
 }
 ```
 
+### Persistent sessions
+
+To keep subscriptions and queued messages across restarts, the broker needs to recognise the
+client:
+
+```yaml
+mqtt:
+  client-id: order-service-1      # stable and unique per instance
+  clean-start: false
+  session-expiry-interval: 1h
+  persistence:
+    type: file                    # keeps unacknowledged outgoing QoS 1/2 messages on disk
+    directory: /var/lib/order-service/mqtt
+```
+
+Without `mqtt.client-id`, every start connects under a new random id. The broker cannot hand the
+old session back, and the session stays on the broker until it expires. The starter logs a
+warning when a persistent session is configured without a client id.
+
 ## Extension points
 
 Every bean the starter declares is conditional; declaring your own replaces it.
@@ -353,6 +374,7 @@ so Spring Boot's `applicationTaskExecutor` and `taskScheduler`, which back `@Asy
 | Bean / interface | Replaces |
 |---|---|
 | `MqttConnectionOptionsCustomizer` | TLS socket factories, WebSocket headers, auth data — anything the properties do not expose |
+| `MqttClientPersistence` | Storage for in-flight messages, in place of `mqtt.persistence.*` |
 | `MessageConverter` named `mqttMessageConverter` | Payload conversion — start from `MqttMessageConverters.defaults()` to keep the built-in ones |
 | `HandlerMethodArgumentResolver` beans | Extra listener parameter types |
 | `MqttListenerContainerFactory` | Container creation and dispatch (default: `DefaultMqttListenerContainerFactory`) |

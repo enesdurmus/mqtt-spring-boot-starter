@@ -24,7 +24,9 @@ import io.github.enesdurmus.mqtt.support.TopicMethodArgumentResolver;
 
 import org.eclipse.paho.mqttv5.client.MqttAsyncClient;
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions;
+import org.eclipse.paho.mqttv5.client.MqttClientPersistence;
 import org.eclipse.paho.mqttv5.client.persist.MemoryPersistence;
+import org.eclipse.paho.mqttv5.client.persist.MqttDefaultFilePersistence;
 import org.eclipse.paho.mqttv5.common.MqttException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -82,6 +84,7 @@ public class MqttAutoConfiguration {
     @ConditionalOnMissingBean
     public MqttConnection mqttConnection(MqttProperties properties,
                                          ObjectProvider<MqttConnectionOptionsCustomizer> customizers,
+                                         ObjectProvider<MqttClientPersistence> persistence,
                                          @Qualifier(MqttBeanNames.TASK_SCHEDULER) ObjectProvider<TaskScheduler> taskScheduler) {
         List<String> errors = properties.validate();
         if (!errors.isEmpty()) {
@@ -89,10 +92,12 @@ public class MqttAutoConfiguration {
         }
 
         String clientId = resolveClientId(properties);
+        warnIfTheSessionCannotOutliveARestart(properties, clientId);
         MqttConnectionOptions options = buildOptions(properties, customizers);
         MqttConnectionSettings settings = buildSettings(properties);
         try {
-            MqttAsyncClient client = new MqttAsyncClient(properties.getUrl(), clientId, new MemoryPersistence());
+            MqttAsyncClient client = new MqttAsyncClient(properties.getUrl(), clientId,
+                    persistence.getIfAvailable(() -> createPersistence(properties.getPersistence())));
             return new MqttConnection(clientId, client, options, settings, taskScheduler.getIfAvailable(), null);
         } catch (MqttException e) {
             throw new MqttConnectionException(
@@ -289,6 +294,26 @@ public class MqttAutoConfiguration {
                 .connectRetryInterval(props.getConnectRetryInterval())
                 .failFast(props.isFailFast())
                 .build();
+    }
+
+    private static MqttClientPersistence createPersistence(MqttProperties.Persistence persistence) {
+        if (persistence.getType() == MqttProperties.Persistence.Type.MEMORY) {
+            return new MemoryPersistence();
+        }
+        String directory = persistence.getDirectory();
+        return StringUtils.hasText(directory)
+                ? new MqttDefaultFilePersistence(directory)
+                : new MqttDefaultFilePersistence();
+    }
+
+    private static void warnIfTheSessionCannotOutliveARestart(MqttProperties properties, String clientId) {
+        boolean persistentSession = !properties.isCleanStart()
+                || (properties.getSessionExpiryInterval() != null && !properties.getSessionExpiryInterval().isZero());
+        if (persistentSession && !StringUtils.hasText(properties.getClientId())) {
+            log.warn("mqtt.client-id is not set, so this run connects as [{}], a random id. A session kept by "
+                    + "mqtt.clean-start=false or mqtt.session-expiry-interval cannot be resumed after a restart "
+                    + "and stays behind on the broker. Set mqtt.client-id to a stable, unique value.", clientId);
+        }
     }
 
     private static String resolveClientId(MqttProperties properties) {

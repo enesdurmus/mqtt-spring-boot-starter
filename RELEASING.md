@@ -42,5 +42,27 @@ upload the fix is a new version.
 
 ## After the release
 
-Open the next development version in `pom.xml` (`2.1.0-SNAPSHOT`) and add a fresh `Unreleased`
-section to `CHANGELOG.md`.
+Open the next development version in `pom.xml` (e.g. `3.1.0-SNAPSHOT` on `main`, `2.0.2-SNAPSHOT`
+on `2.x`) and add a fresh `Unreleased` section to `CHANGELOG.md`.
+
+## Branches and backports
+
+| Branch | Line | Spring Boot | Receives |
+|---|---|---|---|
+| `main` | 3.x | 4.x | Everything: features, fixes, breaking changes in major versions |
+| `2.x` | 2.0.x | 3.x | Bug and security fixes only — no new features, no API changes |
+
+- Fixes land on `main` first, through a pull request.
+- A fix that also applies to 2.x gets the `backport-2.x` label. Once it is merged, cherry-pick it
+  onto a branch cut from `2.x` and open a second pull request against `2.x`:
+  ```bash
+  git switch -c backport/<pr-number> origin/2.x
+  git cherry-pick -x <merge-commit>
+  ```
+  `-x` records the original commit, so the history shows where each backport came from.
+- If a fix needs a breaking change on `main`, the 2.x backport must stay compatible: put the new
+  behaviour behind a property that defaults to the old one.
+- 2.x releases are tagged from the `2.x` branch (`v2.0.1`, …). The publish workflow and its
+  tag/POM version check are the same.
+- Supported lines are listed in [SECURITY.md](SECURITY.md). When 2.x reaches end of life, update
+  that table and the compatibility table in the README.

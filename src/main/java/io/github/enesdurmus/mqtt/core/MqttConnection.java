@@ -30,7 +30,9 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Owns a single Paho MQTT 5 client and its lifecycle. This is the only place where Paho types
@@ -65,6 +67,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     private volatile @Nullable Boolean subscriptionIdentifiersAvailable;
 
     private final Object lifecycleMonitor = new Object();
+    private final ReentrantLock connectLock = new ReentrantLock();
     private volatile boolean running;
     private volatile boolean everConnected;
     private @Nullable ScheduledFuture<?> pendingConnect;
@@ -207,10 +210,18 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     @Override
     public void destroy() {
         stop();
+        boolean locked = awaitConnectAttempt();
         try {
+            if (client.isConnected()) {
+                forceDisconnect();
+            }
             client.close(true);
         } catch (MqttException e) {
             log.warn("Failed to close MQTT client [{}]: {}", clientId, e.getMessage());
+        } finally {
+            if (locked) {
+                connectLock.unlock();
+            }
         }
         if (ownedScheduler != null) {
             ownedScheduler.shutdown();
@@ -317,6 +328,15 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         }
     }
 
+    private boolean awaitConnectAttempt() {
+        try {
+            return connectLock.tryLock(settings.getConnectionTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     private void attemptConnect() {
         synchronized (lifecycleMonitor) {
             pendingConnect = null;
@@ -324,9 +344,17 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
                 return;
             }
         }
-        if (client.isConnected()) {
-            return;
+        connectLock.lock();
+        try {
+            if (running && !client.isConnected()) {
+                connectOnce();
+            }
+        } finally {
+            connectLock.unlock();
         }
+    }
+
+    private void connectOnce() {
         try {
             client.connect(options, null, connackListener).waitForCompletion(settings.getConnectionTimeout().toMillis());
         } catch (MqttException e) {

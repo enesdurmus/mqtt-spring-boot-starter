@@ -44,6 +44,22 @@ jobs:
           name: coverage-report
           path: target/site/jacoco/
 
+  oldest-spring-boot:
+    name: Spring Boot 4.0
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Build and test against the oldest supported Spring Boot
+        run: ./mvnw -B verify -Dmqtt.it.required=true -Dspring-boot.version=4.0.11
+
   release-build:
     name: Release artifacts
     runs-on: ubuntu-latest

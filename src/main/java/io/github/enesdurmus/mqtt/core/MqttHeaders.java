@@ -25,6 +25,7 @@ public final class MqttHeaders {
     public static final String CORRELATION_DATA = PREFIX + "correlationData";
     public static final String MESSAGE_EXPIRY_INTERVAL = PREFIX + "messageExpiryInterval";
     public static final String USER_PROPERTIES = PREFIX + "userProperties";
+    public static final String USER_PROPERTY_LIST = PREFIX + "userPropertyList";
 
     /** Id of the listener that received the message. */
     public static final String LISTENER_ID = PREFIX + "listenerId";

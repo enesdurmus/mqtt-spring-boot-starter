@@ -123,4 +123,29 @@ class MqttTemplateTests {
 
     record Reading(String sensor, double value) {
     }
+
+    @Test
+    void theUserPropertyListCanRepeatAKey() {
+        template.publish("t", "x", 0, false, Map.of(MqttHeaders.USER_PROPERTY_LIST, List.of(
+                new MqttUserProperty("tag", "a"),
+                new MqttUserProperty("tag", "b"))));
+
+        assertThat(capture("t").getProperties().getUserProperties())
+                .extracting(UserProperty::getKey, UserProperty::getValue)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("tag", "a"),
+                        org.assertj.core.groups.Tuple.tuple("tag", "b"));
+    }
+
+    @Test
+    void theUserPropertyListWinsOverTheMapSoAReceivedMessageCanBeForwardedAsIs() {
+        template.publish("t", "x", 0, false, Map.of(
+                MqttHeaders.USER_PROPERTIES, Map.of("tag", "a"),
+                MqttHeaders.USER_PROPERTY_LIST, List.of(
+                        new MqttUserProperty("tag", "a"),
+                        new MqttUserProperty("tag", "b"))));
+
+        assertThat(capture("t").getProperties().getUserProperties())
+                .extracting(UserProperty::getValue)
+                .containsExactly("a", "b");
+    }
 }

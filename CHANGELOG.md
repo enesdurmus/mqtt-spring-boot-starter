@@ -36,6 +36,11 @@ See [Migrating from 2.x](README.md#migrating-from-2x).
   to the listener's error handler as an `MqttListenerOverflowException` with the listener id and
   topic. Executors supplied as `mqttListenerTaskExecutor` that reject a task are reported the same
   way.
+- Repeated MQTT 5 user property keys are no longer collapsed (#22). Inbound messages carry every
+  property, in order, in the new `mqtt_userPropertyList` header (`List<MqttUserProperty>`). Outbound
+  messages send that list, so a key can be repeated. It takes precedence over
+  `mqtt_userProperties`. The map header now keeps the first value of a repeated key instead of the
+  last, and preserves the broker's order.
 - Overlapping topic filters no longer receive the same message twice when the broker sends one
   copy per matching subscription. Subscriptions carry MQTT 5 subscription identifiers whenever
   the broker supports them, and messages are routed by those identifiers (#18).

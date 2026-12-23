@@ -4,13 +4,13 @@ import io.github.enesdurmus.mqtt.MqttSubscriptionException;
 
 import org.eclipse.paho.mqttv5.common.MqttSubscription;
 import org.eclipse.paho.mqttv5.common.util.MqttTopicValidator;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.util.Assert;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -19,8 +19,13 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * Multiplexes many handlers onto one broker subscription per topic filter, merging their
  * {@link MqttSubscriptionOptions} and unsubscribing only once the last handler for a filter is
- * gone. Subscriptions are re-applied after a reconnect, since a broker may have dropped the
- * session state in the meantime.
+ * gone.
+ *
+ * <p>Subscriptions follow the connection rather than requiring it: a handler registered while
+ * the client is disconnected is kept and subscribed as soon as the connection is established,
+ * and every subscription is re-applied once per new connection, since the broker may have
+ * dropped the session in between. Each subscription is sent at most once per connection, so
+ * retained messages are not replayed twice.
  *
  * <p>The auto-configuration contributes one of these; declare an {@link MqttSubscriptionManager}
  * bean to replace it.
@@ -39,8 +44,8 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
 
     /**
      * Creates a manager, attaches it to {@code connection} as the receiver of inbound messages and
-     * as the listener that restores subscriptions after a reconnect. A factory method rather than
-     * a constructor, so the connection never sees a half-constructed listener.
+     * as the listener that applies subscriptions whenever a connection is established. A factory
+     * method rather than a constructor, so the connection never sees a half-constructed listener.
      */
     public static DefaultMqttSubscriptionManager create(MqttConnection connection) {
         Assert.notNull(connection, "connection must not be null");
@@ -67,6 +72,15 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
         }
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>While the client is disconnected the handler is only recorded; the broker subscription
+     * follows on the next connect.
+     *
+     * @throws MqttSubscriptionException if the client is connected and the broker rejects the
+     *                                   subscription or does not acknowledge it in time
+     */
     @Override
     public SubscriptionHandle subscribe(String topicFilter, MqttSubscriptionOptions options, MessageHandler handler) {
         Assert.hasText(topicFilter, "topicFilter must not be empty");
@@ -77,28 +91,38 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
         synchronized (monitor) {
             TopicSubscription subscription = subscriptions.computeIfAbsent(topicFilter, TopicSubscription::new);
             subscription.add(registration);
-            subscription.applyTo(connection);
+            try {
+                applyIfConnected(subscription);
+            } catch (MqttSubscriptionException e) {
+                subscription.remove(registration);
+                if (subscription.isEmpty()) {
+                    subscriptions.remove(topicFilter);
+                }
+                throw e;
+            }
         }
         return registration;
     }
 
+    /** Applies every subscription not yet sent on the current connection. */
     @Override
     public void onConnected(boolean reconnect) {
-        if (!reconnect) {
-            return;
-        }
-        List<TopicSubscription> current;
+        int applied = 0;
         synchronized (monitor) {
-            current = new ArrayList<>(subscriptions.values());
-        }
-        for (TopicSubscription subscription : current) {
-            try {
-                subscription.forceApplyTo(connection);
-            } catch (RuntimeException e) {
-                log.error("Failed to restore subscription [{}] after reconnect", subscription.topicFilter, e);
+            for (TopicSubscription subscription : subscriptions.values()) {
+                try {
+                    if (subscription.applyTo(connection, connection.getConnectionEpoch())) {
+                        applied++;
+                    }
+                } catch (RuntimeException e) {
+                    log.error("Failed to apply subscription [{}] after {}",
+                            subscription.topicFilter, reconnect ? "reconnect" : "connect", e);
+                }
             }
         }
-        log.info("Restored {} MQTT subscription(s) after reconnect", current.size());
+        if (applied > 0) {
+            log.info("Applied {} MQTT subscription(s) after {}", applied, reconnect ? "reconnect" : "connect");
+        }
     }
 
     private void cancel(Registration registration) {
@@ -107,24 +131,59 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
             if (subscription == null) {
                 return;
             }
-            if (subscription.remove(registration)) {
-                subscriptions.remove(registration.topicFilter);
+            subscription.remove(registration);
+            if (!subscription.isEmpty()) {
+                applyQuietly(subscription);
+                return;
+            }
+            subscriptions.remove(registration.topicFilter);
+            if (connection.isConnected() && subscription.isAppliedOn(connection.getConnectionEpoch())) {
                 try {
                     connection.unsubscribe(registration.topicFilter);
                 } catch (MqttSubscriptionException e) {
                     log.warn("Failed to unsubscribe from [{}]: {}", registration.topicFilter, e.getMessage());
                 }
-            } else {
-                subscription.applyTo(connection);
             }
+        }
+    }
+
+    /**
+     * Sends the subscription now if the client is connected. A failure caused by the connection
+     * dropping at that moment is not an error: the next connect applies it.
+     */
+    private void applyIfConnected(TopicSubscription subscription) {
+        if (!connection.isConnected()) {
+            log.debug("Client disconnected; subscription to [{}] will be applied on connect", subscription.topicFilter);
+            return;
+        }
+        long epoch = connection.getConnectionEpoch();
+        try {
+            subscription.applyTo(connection, epoch);
+        } catch (MqttSubscriptionException e) {
+            if (connection.isConnected()) {
+                throw e;
+            }
+            log.debug("Connection dropped while subscribing to [{}]; it will be applied on reconnect",
+                    subscription.topicFilter);
+        }
+    }
+
+    private void applyQuietly(TopicSubscription subscription) {
+        try {
+            applyIfConnected(subscription);
+        } catch (MqttSubscriptionException e) {
+            log.warn("Failed to update subscription [{}]: {}", subscription.topicFilter, e.getMessage());
         }
     }
 
     private static final class TopicSubscription {
 
+        private static final long NEVER = -1;
+
         private final String topicFilter;
         private final List<Registration> registrations = new CopyOnWriteArrayList<>();
-        private volatile MqttSubscriptionOptions applied;
+        private @Nullable MqttSubscriptionOptions appliedOptions;
+        private long appliedOn = NEVER;
 
         private TopicSubscription(String topicFilter) {
             this.topicFilter = topicFilter;
@@ -134,33 +193,38 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
             registrations.add(registration);
         }
 
-        /** @return {@code true} when the last registration was removed */
-        private boolean remove(Registration registration) {
+        private void remove(Registration registration) {
             registrations.remove(registration);
+        }
+
+        private boolean isEmpty() {
             return registrations.isEmpty();
         }
 
-        private void applyTo(MqttConnection connection) {
+        private boolean isAppliedOn(long epoch) {
+            return appliedOn == epoch;
+        }
+
+        /**
+         * Subscribes unless the same options were already sent on this connection.
+         *
+         * @return {@code true} if a SUBSCRIBE was sent
+         */
+        private boolean applyTo(MqttConnection connection, long epoch) {
             MqttSubscriptionOptions merged = merge();
-            if (merged.equals(applied)) {
-                return;
+            if (appliedOn == epoch && merged.equals(appliedOptions)) {
+                return false;
             }
-            doApply(connection, merged);
-        }
-
-        private void forceApplyTo(MqttConnection connection) {
-            doApply(connection, merge());
-        }
-
-        private void doApply(MqttConnection connection, MqttSubscriptionOptions merged) {
             MqttSubscription subscription = new MqttSubscription(topicFilter, merged.getQos());
             subscription.setRetainHandling(merged.getRetainHandling().value());
             subscription.setRetainAsPublished(merged.isRetainAsPublished());
             subscription.setNoLocal(merged.isNoLocal());
 
             connection.subscribe(subscription);
-            applied = merged;
+            appliedOptions = merged;
+            appliedOn = epoch;
             log.debug("Subscribed to [{}] with {} for {} listener(s)", topicFilter, merged, registrations.size());
+            return true;
         }
 
         private MqttSubscriptionOptions merge() {

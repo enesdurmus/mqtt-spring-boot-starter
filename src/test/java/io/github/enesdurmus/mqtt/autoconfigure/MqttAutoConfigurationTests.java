@@ -102,6 +102,40 @@ class MqttAutoConfigurationTests {
         return ((CompositeMessageConverter) converter).getConverters();
     }
 
+    /** Regression test for #14. */
+    @Test
+    void startsWithListenersWhileTheBrokerIsUnreachable() {
+        runner.withPropertyValues(UNREACHABLE_BROKER)
+                .withUserConfiguration(ListenerConfiguration.class)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(MqttListenerEndpointRegistry.class).getListenerContainers())
+                            .singleElement()
+                            .satisfies(container -> assertThat(container.isRunning()).isTrue());
+                });
+    }
+
+    @Test
+    void failFastRefusesToStartWhileTheBrokerIsUnreachable() {
+        runner.withPropertyValues(UNREACHABLE_BROKER, "mqtt.fail-fast=true")
+                .withUserConfiguration(ListenerConfiguration.class)
+                .run(context -> assertThat(context).hasFailed()
+                        .getFailure().rootCause().isInstanceOf(java.net.ConnectException.class));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ListenerConfiguration {
+
+        @Bean
+        Object deviceListener() {
+            return new Object() {
+                @io.github.enesdurmus.mqtt.annotation.MqttListener(topics = "devices/+/events")
+                void onEvent(String payload) {
+                }
+            };
+        }
+    }
+
     @Test
     void startsWithoutHealthSupportOnTheClasspath() {
         new ApplicationContextRunner()

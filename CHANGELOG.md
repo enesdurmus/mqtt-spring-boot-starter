@@ -12,6 +12,8 @@ See [Migrating from 2.x](README.md#migrating-from-2x).
 ### Changed
 
 - **Spring Boot 4 and Spring Framework 7** are the new baseline.
+- `MqttConnectionListener`s are notified on a dedicated thread instead of Paho's callback thread.
+- `MqttConnection.getConnectionEpoch()` identifies the current broker connection.
 - **Jackson 3** is the default JSON library; the converter picks up the application's `JsonMapper`.
   `JacksonMqttMessageConverterFactory.create(...)` now takes a `JsonMapper`.
 - The health contribution uses Spring Boot 4's `spring-boot-health` module.
@@ -23,6 +25,14 @@ See [Migrating from 2.x](README.md#migrating-from-2x).
 
 ### Fixed
 
+- An unreachable broker no longer fails startup when `@MqttListener`s are present and
+  `mqtt.fail-fast` is `false` (#14). Subscriptions made while disconnected are applied as soon as
+  the client connects, including when the first connect only succeeds on a retry.
+- Subscriptions are restored after a reconnect without blocking Paho's callback thread, which
+  could stall the restore until `mqtt.action-timeout` and leave listeners unsubscribed (#17).
+- Startup no longer blocks for up to `mqtt.connection-timeout` when the broker is unreachable and
+  `mqtt.fail-fast` is `false`; the connection is established in the background (#20).
+- Connect failures reported more than once no longer start parallel retry chains (#21).
 - Configuration and auto-configuration metadata are generated on JDK 23+, which no longer runs
   annotation processors found on the classpath implicitly.
 

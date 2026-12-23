@@ -245,4 +245,28 @@ class MqttConnectionTests {
         events.forEach(Runnable::run);
         assertThat(notified).containsExactly("connected");
     }
+
+    @Test
+    void withoutASchedulerTheConnectionConnectsOnAThreadOfItsOwnAndStopsItOnDestroy() throws Exception {
+        MqttConnection standalone = new MqttConnection("client-1", client, new MqttConnectionOptions(),
+                MqttConnectionSettings.builder("tcp://localhost:1883").build());
+
+        standalone.start();
+        verify(client, org.mockito.Mockito.timeout(5_000)).connect(any(MqttConnectionOptions.class));
+        standalone.destroy();
+
+        assertThat(Thread.getAllStackTraces().keySet())
+                .noneMatch(thread -> thread.getName().startsWith("mqtt-connect-client-1") && thread.isAlive()
+                        && !thread.getState().equals(Thread.State.TERMINATED)
+                        && waitForExit(thread));
+    }
+
+    private static boolean waitForExit(Thread thread) {
+        try {
+            thread.join(5_000);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return thread.isAlive();
+    }
 }

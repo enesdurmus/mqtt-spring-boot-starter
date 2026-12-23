@@ -21,9 +21,20 @@ import org.springframework.messaging.converter.CompositeMessageConverter;
 import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.converter.MappingJackson2MessageConverter;
 import org.springframework.messaging.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
+import org.springframework.boot.autoconfigure.task.TaskSchedulingAutoConfiguration;
+import org.springframework.core.task.SyncTaskExecutor;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.test.util.ReflectionTestUtils;
+import io.github.enesdurmus.mqtt.core.MqttBeanNames;
+import io.github.enesdurmus.mqtt.listener.DefaultMqttListenerContainerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -100,6 +111,66 @@ class MqttAutoConfigurationTests {
     private static List<MessageConverter> converters(MessageConverter converter) {
         assertThat(converter).isInstanceOf(CompositeMessageConverter.class);
         return ((CompositeMessageConverter) converter).getConverters();
+    }
+
+    /** Regression test for #15. */
+    @Test
+    void leavesSpringBootsTaskExecutorAndSchedulerInPlace() {
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class,
+                        TaskSchedulingAutoConfiguration.class, MqttAutoConfiguration.class))
+                .withUserConfiguration(SchedulingConfiguration.class)
+                .withPropertyValues(UNREACHABLE_BROKER)
+                .run(context -> {
+                    assertThat(context).hasNotFailed()
+                            .hasBean("applicationTaskExecutor")
+                            .hasBean("taskScheduler")
+                            .doesNotHaveBean(MqttBeanNames.LISTENER_TASK_EXECUTOR)
+                            .doesNotHaveBean(MqttBeanNames.TASK_SCHEDULER);
+                    assertThat(context.getBeansOfType(Executor.class))
+                            .containsOnlyKeys("applicationTaskExecutor", "taskScheduler");
+                    assertThat(context.getBean(DefaultMqttListenerContainerFactory.class).getTaskExecutor())
+                            .isNotSameAs(context.getBean("applicationTaskExecutor"));
+                    assertThat(ReflectionTestUtils.getField(context.getBean(MqttConnection.class), "scheduler"))
+                            .isNotSameAs(context.getBean("taskScheduler"));
+                });
+    }
+
+    @Test
+    void aListenerTaskExecutorBeanReplacesTheInternalPool() {
+        runner.withPropertyValues(UNREACHABLE_BROKER)
+                .withBean(MqttBeanNames.LISTENER_TASK_EXECUTOR, TaskExecutor.class, SyncTaskExecutor::new)
+                .run(context -> assertThat(context.getBean(DefaultMqttListenerContainerFactory.class).getTaskExecutor())
+                        .isSameAs(context.getBean(MqttBeanNames.LISTENER_TASK_EXECUTOR)));
+    }
+
+    @Test
+    void aTaskSchedulerBeanNamedForMqttIsUsedForConnectAttempts() {
+        runner.withPropertyValues(UNREACHABLE_BROKER)
+                .withBean(MqttBeanNames.TASK_SCHEDULER, TaskScheduler.class, () -> {
+                    ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+                    scheduler.initialize();
+                    return scheduler;
+                })
+                .run(context -> assertThat(ReflectionTestUtils.getField(context.getBean(MqttConnection.class), "scheduler"))
+                        .isSameAs(context.getBean(MqttBeanNames.TASK_SCHEDULER)));
+    }
+
+    @Test
+    void aCustomContainerFactoryReplacesTheDefault() {
+        MqttListenerContainerFactory custom = endpoint -> {
+            throw new UnsupportedOperationException();
+        };
+        runner.withPropertyValues(UNREACHABLE_BROKER)
+                .withBean(MqttListenerContainerFactory.class, () -> custom)
+                .run(context -> assertThat(context).hasNotFailed()
+                        .hasSingleBean(MqttListenerContainerFactory.class)
+                        .doesNotHaveBean(DefaultMqttListenerContainerFactory.class));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableScheduling
+    static class SchedulingConfiguration {
     }
 
     /** Regression test for #14. */

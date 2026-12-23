@@ -257,6 +257,13 @@ public class MqttProperties {
         /** How long shutdown waits for in-flight messages to finish. */
         private Duration shutdownTimeout = Duration.ofSeconds(30);
 
+        /**
+         * What happens to a message when every listener thread is busy and the queue is full.
+         * BLOCK holds back further deliveries until a slot frees up; DROP discards the message and
+         * reports it to the listener's error handler.
+         */
+        private Overflow overflow = Overflow.DROP;
+
         public int getConcurrency() {
             return concurrency;
         }
@@ -287,6 +294,19 @@ public class MqttProperties {
 
         public void setShutdownTimeout(Duration shutdownTimeout) {
             this.shutdownTimeout = shutdownTimeout;
+        }
+
+        public Overflow getOverflow() {
+            return overflow;
+        }
+
+        public void setOverflow(Overflow overflow) {
+            this.overflow = overflow;
+        }
+
+        public enum Overflow {
+            BLOCK,
+            DROP
         }
     }
 

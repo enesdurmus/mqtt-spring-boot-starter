@@ -1,5 +1,6 @@
 package io.github.enesdurmus.mqtt.listener;
 
+import io.github.enesdurmus.mqtt.MqttListenerOverflowException;
 import io.github.enesdurmus.mqtt.core.MqttHeaders;
 import io.github.enesdurmus.mqtt.core.MqttPhases;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionManager;
@@ -15,6 +16,7 @@ import org.springframework.util.Assert;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Subscribes an endpoint's topics and dispatches every message to a {@link TaskExecutor}, so a
@@ -120,13 +122,20 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         Message<?> tagged = MessageBuilder.fromMessage(message)
                 .setHeader(MqttHeaders.LISTENER_ID, endpoint.getId())
                 .build();
-        taskExecutor.execute(() -> {
-            try {
-                handler.handleMessage(tagged);
-            } catch (Exception e) {
-                handleError(tagged, e);
-            }
-        });
+        try {
+            taskExecutor.execute(() -> {
+                try {
+                    handler.handleMessage(tagged);
+                } catch (Exception e) {
+                    handleError(tagged, e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            handleError(tagged, new MqttListenerOverflowException(tagged,
+                    "Listener [" + endpoint.getId() + "] dropped a message: every listener thread is busy. "
+                            + "Raise mqtt.listener.concurrency or mqtt.listener.queue-capacity, "
+                            + "or set mqtt.listener.overflow=block", e));
+        }
     }
 
     private void handleError(Message<?> message, Exception exception) {

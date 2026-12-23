@@ -76,6 +76,7 @@ That is the whole required configuration; the starter backs off entirely when `m
 | `mqtt.listener.max-concurrency` | Max listener threads | `concurrency * 2` |
 | `mqtt.listener.queue-capacity` | Queued messages awaiting a thread | `100` |
 | `mqtt.listener.shutdown-timeout` | Wait for in-flight messages at shutdown | `30s` |
+| `mqtt.listener.overflow` | `block` or `drop` a message when every thread is busy and the queue is full | `drop` |
 | `mqtt.publisher.await-delivery` | Block publishes until the broker acknowledges | `true` |
 | `mqtt.will.topic` | Last Will topic (empty disables the will) | - |
 | `mqtt.will.payload` / `mqtt.will.qos` / `mqtt.will.retained` | Last Will message | `""` / `0` / `false` |
@@ -276,6 +277,23 @@ MqttListenerErrorHandler mqttListenerErrorHandler() {   // application-wide defa
 public void onCritical(@Payload CriticalEvent event) {
 }
 ```
+
+### When listeners fall behind
+
+Messages are handed from the MQTT client to the listener pool (`mqtt.listener.*`). If every thread
+is busy and the queue is full:
+
+- **`drop` (default):** the message is discarded and reported to the error handler as an
+  `MqttListenerOverflowException`.
+- **`block`:** the client waits for a free slot before taking the next message, so deliveries on
+  the connection pause. The broker stops sending once `receive-maximum` messages are
+  unacknowledged, and nothing is lost. A listener must not wait for another MQTT message to arrive,
+  such as a reply to a request it published, because that message waits behind it. This is the
+  default in 3.0.
+
+Either way, a QoS 1 or 2 message is acknowledged once it is handed to the pool, not once the
+listener returns. A message that is queued or being processed when the application crashes is not
+redelivered.
 
 ## Connection lifecycle
 

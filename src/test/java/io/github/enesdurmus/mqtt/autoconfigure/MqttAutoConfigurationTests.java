@@ -23,6 +23,7 @@ import org.springframework.core.task.SyncTaskExecutor;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.test.util.ReflectionTestUtils;
 import io.github.enesdurmus.mqtt.core.MqttBeanNames;
@@ -333,5 +334,25 @@ class MqttAutoConfigurationTests {
     @Configuration(proxyBeanMethods = false)
     @EnableScheduling
     static class SchedulingConfiguration {
+    }
+
+    private static java.util.concurrent.RejectedExecutionHandler listenerRejectionHandler(
+            org.springframework.context.ApplicationContext context) {
+        return ((ThreadPoolTaskExecutor) context.getBean(DefaultMqttListenerContainerFactory.class).getTaskExecutor())
+                .getThreadPoolExecutor().getRejectedExecutionHandler();
+    }
+
+    @Test
+    void aSaturatedListenerPoolDropsMessagesByDefault() {
+        runner.withPropertyValues(UNREACHABLE_BROKER)
+                .run(context -> assertThat(listenerRejectionHandler(context))
+                        .isInstanceOf(java.util.concurrent.ThreadPoolExecutor.AbortPolicy.class));
+    }
+
+    @Test
+    void aSaturatedListenerPoolCanHoldBackDeliveriesInstead() {
+        runner.withPropertyValues(UNREACHABLE_BROKER, "mqtt.listener.overflow=block")
+                .run(context -> assertThat(listenerRejectionHandler(context))
+                        .isInstanceOf(BlockingRejectedExecutionHandler.class));
     }
 }

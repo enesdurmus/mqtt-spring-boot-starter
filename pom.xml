@@ -55,6 +55,7 @@
         <!-- Dependency versions -->
         <spring-boot.version>3.5.6</spring-boot.version>
         <paho.version>1.2.5</paho.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
 
         <!-- Plugin versions -->
         <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
@@ -70,6 +71,15 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- Test-only. Imported before the Boot BOM so it wins: Testcontainers before 1.21.4
+                 speaks Docker API 1.32, which Docker Engine 29+ rejects. -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <!-- Imported, not inherited: spring-boot-starter-parent is for applications and
                  would impose its build conventions on anyone resolving this POM. -->
             <dependency>

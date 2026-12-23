@@ -67,7 +67,7 @@ That is the whole required configuration; the starter backs off entirely when `m
 | `mqtt.action-timeout` | Subscribe / unsubscribe / awaited publish timeout | `10s` |
 | `mqtt.disconnect-timeout` | Graceful disconnect budget at shutdown | `5s` |
 | `mqtt.fail-fast` | Fail application startup if the broker is unreachable | `false` |
-| `mqtt.connect-retry-interval` | Retry delay before the first successful connect | `10s` |
+| `mqtt.connect-retry-interval` | Delay between connect attempts until the first successful connect | `10s` |
 | `mqtt.automatic-reconnect` | Reconnect after losing an established connection | `true` |
 | `mqtt.reconnect-min-delay` / `mqtt.reconnect-max-delay` | Reconnect backoff bounds | `1s` / `120s` |
 | `mqtt.receive-maximum` | Max in-flight QoS 1/2 messages towards this client | broker default |
@@ -261,11 +261,23 @@ public void onCritical(@Payload CriticalEvent event) {
 ## Connection lifecycle
 
 The broker connection is established when the application context starts, not when beans are
-created, so an unreachable broker does not block startup unless `mqtt.fail-fast: true`. The client
-retries the initial connect on `mqtt.connect-retry-interval`, and all subscriptions are restored
-automatically after a reconnect.
+created.
 
-Declare an `MqttConnectionListener` bean to observe it:
+- **By default** startup does not wait for the broker. The client connects in the background,
+  retrying every `mqtt.connect-retry-interval` until the broker is reachable; after the first
+  successful connect, Paho's automatic reconnect takes over (`mqtt.reconnect-min-delay` /
+  `mqtt.reconnect-max-delay`).
+- **With `mqtt.fail-fast: true`** startup blocks until the client is connected and fails if it
+  cannot connect.
+
+Listeners can be registered whatever the connection state. Subscriptions made while disconnected
+are sent as soon as the client connects, and every subscription is sent again after a reconnect,
+since the broker may have dropped the session. Each one is sent at most once per connection, so
+retained messages are not delivered twice.
+
+Declare an `MqttConnectionListener` bean to observe the connection. Notifications arrive in order
+on a dedicated thread, not Paho's network thread, so a listener may subscribe or publish and wait
+for the acknowledgement:
 
 ```java
 @Bean

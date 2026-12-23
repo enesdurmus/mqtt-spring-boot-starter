@@ -27,7 +27,15 @@ Requires JDK 17 or later. Docker is optional; without it the integration tests a
 ```bash
 ./mvnw verify                 # unit and integration tests (HiveMQ through Testcontainers)
 ./mvnw verify -DskipITs       # unit tests only
+./mvnw spotless:apply         # fix formatting
 ```
+
+Unit tests (`*Tests`) run in `test`, integration tests (`*IT`) in `integration-test`. CI passes
+`-Dmqtt.it.required=true`, which turns a missing Docker into a failure instead of a skip.
+
+`verify` also checks formatting with Spotless and writes a JaCoCo report to
+`target/site/jacoco/`. On JDK 21 and later, Error Prone and NullAway check the main sources. The
+`release` profile builds Javadoc with doclint.
 
 ## Pull requests
 
@@ -36,7 +44,8 @@ Requires JDK 17 or later. Docker is optional; without it the integration tests a
   [Conventional Commits](https://www.conventionalcommits.org/): `fix: ...`, `feat: ...`,
   `docs: ...`, `build: ...`, `chore: ...`. Mark breaking changes with `!`.
 - Add an entry under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md) for anything a user would
-  notice, and update the README when behaviour or configuration changes.
+  notice, and update [docs/reference.md](docs/reference.md) when behaviour or configuration
+  changes.
 - Match the surrounding code. Prefer clear names and small methods over comments.
 - CI must be green on every supported JDK before a pull request is merged. Pull requests are
   squash-merged.

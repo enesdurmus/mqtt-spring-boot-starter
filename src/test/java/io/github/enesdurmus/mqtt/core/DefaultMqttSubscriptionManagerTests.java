@@ -1,5 +1,7 @@
 package io.github.enesdurmus.mqtt.core;
 
+import io.github.enesdurmus.mqtt.MqttSubscriptionException;
+
 import org.eclipse.paho.mqttv5.client.IMqttMessageListener;
 import org.eclipse.paho.mqttv5.common.MqttSubscription;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,11 +14,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class DefaultMqttSubscriptionManagerTests {
 
@@ -26,6 +30,7 @@ class DefaultMqttSubscriptionManagerTests {
     @BeforeEach
     void setUp() {
         connection = mock(MqttConnection.class);
+        when(connection.isConnected()).thenReturn(true);
         manager = DefaultMqttSubscriptionManager.create(connection);
     }
 
@@ -182,6 +187,7 @@ class DefaultMqttSubscriptionManagerTests {
         manager.subscribe("b", MqttSubscriptionOptions.of(2), message -> {
         });
 
+        when(connection.getConnectionEpoch()).thenReturn(1L);
         manager.onConnected(true);
 
         assertThat(subscriptions()).extracting(MqttSubscription::getTopic)
@@ -189,13 +195,104 @@ class DefaultMqttSubscriptionManagerTests {
     }
 
     @Test
-    void firstConnectDoesNotResubscribe() {
+    void aSubscriptionIsSentOnlyOncePerConnection() {
         manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
         });
 
         manager.onConnected(false);
 
         verify(connection, times(1)).subscribe(any());
+    }
+
+    @Test
+    void subscribingWhileDisconnectedDefersToTheNextConnect() {
+        when(connection.isConnected()).thenReturn(false);
+
+        manager.subscribe("a", MqttSubscriptionOptions.of(1), message -> {
+        });
+        verify(connection, never()).subscribe(any());
+
+        when(connection.isConnected()).thenReturn(true);
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        manager.onConnected(false);
+
+        assertThat(subscriptions()).extracting(MqttSubscription::getTopic, MqttSubscription::getQos)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("a", 1));
+    }
+
+    @Test
+    void aDisconnectedHandlerStillReceivesMessagesOnceSubscribed() throws Exception {
+        when(connection.isConnected()).thenReturn(false);
+        List<Message<?>> received = new ArrayList<>();
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, received::add);
+
+        when(connection.isConnected()).thenReturn(true);
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        manager.onConnected(false);
+        deliver("a", "x");
+
+        assertThat(received).hasSize(1);
+    }
+
+    @Test
+    void aSubscribeInterruptedByADisconnectIsAppliedOnReconnect() {
+        when(connection.subscribe(any()))
+                .thenAnswer(invocation -> {
+                    when(connection.isConnected()).thenReturn(false);
+                    throw new MqttSubscriptionException("connection lost");
+                })
+                .thenReturn(null);
+
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+
+        when(connection.isConnected()).thenReturn(true);
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        manager.onConnected(true);
+
+        verify(connection, times(2)).subscribe(any());
+    }
+
+    @Test
+    void aBrokerRejectionFailsTheSubscribeAndLeavesNothingBehind() throws Exception {
+        when(connection.subscribe(any())).thenThrow(new MqttSubscriptionException("not authorized"));
+        List<Message<?>> received = new ArrayList<>();
+
+        assertThatThrownBy(() -> manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, received::add))
+                .isInstanceOf(MqttSubscriptionException.class);
+
+        deliver("a", "x");
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void cancellingAPendingSubscriptionDoesNotUnsubscribe() {
+        when(connection.isConnected()).thenReturn(false);
+        MqttSubscriptionManager.SubscriptionHandle handle =
+                manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+                });
+
+        when(connection.isConnected()).thenReturn(true);
+        handle.cancel();
+
+        verify(connection, never()).unsubscribe(any());
+    }
+
+    @Test
+    void aFailedRestoreDoesNotStopTheOtherFilters() {
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        manager.subscribe("b", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        when(connection.subscribe(any()))
+                .thenThrow(new MqttSubscriptionException("timeout"))
+                .thenReturn(null);
+
+        manager.onConnected(true);
+
+        assertThat(subscriptions()).extracting(MqttSubscription::getTopic)
+                .containsExactly("a", "b", "a", "b");
     }
 
     @Test

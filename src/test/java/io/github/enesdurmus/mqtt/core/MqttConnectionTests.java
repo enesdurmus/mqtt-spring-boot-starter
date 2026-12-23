@@ -1,36 +1,61 @@
 package io.github.enesdurmus.mqtt.core;
 
+import io.github.enesdurmus.mqtt.MqttConnectionException;
+
+import org.eclipse.paho.mqttv5.client.IMqttToken;
 import org.eclipse.paho.mqttv5.client.MqttAsyncClient;
 import org.eclipse.paho.mqttv5.client.MqttCallback;
+import org.eclipse.paho.mqttv5.client.MqttClientException;
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions;
 import org.eclipse.paho.mqttv5.client.MqttDisconnectResponse;
+import org.eclipse.paho.mqttv5.common.MqttException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.eclipse.paho.mqttv5.common.MqttMessage;
-import org.springframework.scheduling.TaskScheduler;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class MqttConnectionTests {
 
+    private final ManualTaskScheduler scheduler = new ManualTaskScheduler();
+    private final List<Runnable> events = new ArrayList<>();
+
+    private MqttAsyncClient client;
     private MqttConnection connection;
     private MqttCallback callback;
 
     @BeforeEach
-    void setUp() {
-        MqttAsyncClient client = mock(MqttAsyncClient.class);
-        connection = new MqttConnection("client-1", client, new MqttConnectionOptions(),
-                MqttConnectionSettings.builder("tcp://localhost:1883").build(), mock(TaskScheduler.class));
+    void setUp() throws Exception {
+        client = mock(MqttAsyncClient.class);
+        when(client.connect(any(MqttConnectionOptions.class))).thenReturn(mock(IMqttToken.class));
+        connection = connection(false, Runnable::run);
+    }
 
+    private MqttConnection connection(boolean failFast, Executor eventExecutor) {
+        MqttConnection created = new MqttConnection("client-1", client, new MqttConnectionOptions(),
+                MqttConnectionSettings.builder("tcp://localhost:1883").failFast(failFast).build(),
+                scheduler, eventExecutor);
         ArgumentCaptor<MqttCallback> captor = ArgumentCaptor.forClass(MqttCallback.class);
-        verify(client).setCallback(captor.capture());
+        verify(client, org.mockito.Mockito.atLeastOnce()).setCallback(captor.capture());
         callback = captor.getValue();
+        return created;
+    }
+
+    private void brokerUnreachable() throws MqttException {
+        when(client.connect(any(MqttConnectionOptions.class)))
+                .thenThrow(new MqttException(MqttClientException.REASON_CODE_SERVER_CONNECT_ERROR));
     }
 
     @Test
@@ -125,5 +150,99 @@ class MqttConnectionTests {
         callback.connectComplete(true, "tcp://localhost:1883");
 
         assertThat(events).containsExactly("connected");
+    }
+
+    @Test
+    void startDoesNotConnectOnTheCallingThreadUnlessFailFast() throws Exception {
+        connection.start();
+
+        verify(client, never()).connect(any(MqttConnectionOptions.class));
+        assertThat(scheduler.pending()).isEqualTo(1);
+
+        scheduler.runPending();
+
+        verify(client).connect(any(MqttConnectionOptions.class));
+    }
+
+    @Test
+    void aFailedConnectIsRetried() throws Exception {
+        brokerUnreachable();
+        connection.start();
+
+        scheduler.runPending();
+        scheduler.runPending();
+
+        verify(client, times(2)).connect(any(MqttConnectionOptions.class));
+        assertThat(scheduler.pending()).isEqualTo(1);
+    }
+
+    @Test
+    void aFailureReportedTwiceStillLeavesASingleRetry() throws Exception {
+        brokerUnreachable();
+        connection.start();
+
+        scheduler.runPending();
+        callback.disconnected(new MqttDisconnectResponse(new MqttException(32109)));
+
+        assertThat(scheduler.pending()).isEqualTo(1);
+    }
+
+    @Test
+    void stopCancelsThePendingConnect() throws Exception {
+        brokerUnreachable();
+        connection.start();
+        scheduler.runPending();
+
+        connection.stop();
+
+        assertThat(scheduler.pending()).isZero();
+    }
+
+    @Test
+    void afterTheFirstConnectReconnectingIsLeftToPaho() {
+        connection.start();
+        scheduler.runPending();
+        callback.connectComplete(false, "tcp://localhost:1883");
+
+        callback.disconnected(new MqttDisconnectResponse(new MqttException(32109)));
+
+        assertThat(scheduler.pending()).isZero();
+    }
+
+    @Test
+    void failFastConnectsOnStartAndThrowsWhenTheBrokerIsUnreachable() throws Exception {
+        brokerUnreachable();
+        MqttConnection failFast = connection(true, Runnable::run);
+
+        assertThatThrownBy(failFast::start).isInstanceOf(MqttConnectionException.class);
+        assertThat(failFast.isRunning()).isFalse();
+        assertThat(scheduler.pending()).isZero();
+    }
+
+    @Test
+    void theEpochMovesOnWhenAConnectionEndsNotWhenOneStarts() {
+        connection.start();
+        callback.connectComplete(false, "tcp://localhost:1883");
+        assertThat(connection.getConnectionEpoch()).isZero();
+
+        callback.disconnected(new MqttDisconnectResponse(new MqttException(32109)));
+        callback.connectComplete(true, "tcp://localhost:1883");
+        assertThat(connection.getConnectionEpoch()).isEqualTo(1);
+
+        connection.stop();
+        assertThat(connection.getConnectionEpoch()).isEqualTo(2);
+    }
+
+    @Test
+    void listenersAreNotifiedThroughTheEventExecutorNotPahosThread() {
+        MqttConnection queued = connection(false, events::add);
+        List<String> notified = new ArrayList<>();
+        queued.addListener(onConnected(notified));
+
+        callback.connectComplete(false, "tcp://localhost:1883");
+
+        assertThat(notified).isEmpty();
+        events.forEach(Runnable::run);
+        assertThat(notified).containsExactly("connected");
     }
 }

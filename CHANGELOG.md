@@ -9,6 +9,35 @@ All notable changes to this project are documented here. The format follows
 Maintenance line for Spring Boot 3.x. Only bug and security fixes are backported here;
 new features land in 3.x (Spring Boot 4).
 
+## [2.0.1] - 2026-12-23
+
+### Fixed
+
+- An unreachable broker no longer fails startup when `@MqttListener`s are present and
+  `mqtt.fail-fast` is `false`. Subscriptions made while disconnected are applied once the client
+  connects (#14, #20).
+- Subscriptions are restored after a reconnect without blocking Paho's callback thread, and each
+  one is sent once per connection, so retained messages are not replayed twice (#17).
+- Initial connect retries no longer fork into parallel retry chains (#21).
+- The starter no longer declares `mqttListenerTaskExecutor` and `mqttTaskScheduler` beans. Those
+  beans made Spring Boot back off `applicationTaskExecutor` and `taskScheduler`, so `@Async` and
+  `@Scheduled` work ran on MQTT threads (#15). Declaring a bean under either name still replaces
+  the internal one.
+- Shared subscriptions (`$share/<group>/<filter>`) now reach their listeners (#16). Topic filters
+  are validated when a listener is registered, including `noLocal` on shared subscriptions.
+- Overlapping topic filters no longer receive the same message twice. Subscriptions carry MQTT 5
+  subscription identifiers when the broker supports them (#18).
+- A message dropped because the listener pool is saturated is reported to the listener's error
+  handler as an `MqttListenerOverflowException`, with the listener id. Before, it was only logged.
+  `mqtt.listener.overflow=block` holds back deliveries instead. The default stays `drop` (#19).
+- Repeated MQTT 5 user property keys are no longer collapsed. The new `mqtt_userPropertyList`
+  header carries every property in order (#22).
+
+### Changed
+
+- `MqttConnectionListener`s are notified in order on a dedicated thread instead of Paho's callback
+  thread.
+
 ## [2.0.0] - 2026-08-15
 
 Complete rewrite on MQTT 5 (Paho `mqttv5`) and `spring-messaging`. This is a breaking release;
@@ -79,6 +108,7 @@ apart from the new MQTT 5 additions.
 
 Last MQTT 3.1.1 release. See the [release notes](https://github.com/enesdurmus/mqtt-spring-boot-starter/releases).
 
-[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...2.x
+[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.1...2.x
+[2.0.1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v2.0.0
 [1.1.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v1.1.0

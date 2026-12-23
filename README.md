@@ -30,7 +30,7 @@ void onReading(@Topic String topic, @Payload Reading reading) {
 <dependency>
     <groupId>io.github.enesdurmus</groupId>
     <artifactId>mqtt-spring-boot-starter</artifactId>
-    <version>2.0.0</version>
+    <version>2.0.1</version>
 </dependency>
 ```
 
@@ -63,7 +63,7 @@ class Alerts {
 
 | Starter | Spring Boot | Java | Status |
 |---|---|---|---|
-| 3.0.x | 4.x | 17+ | In development on `main` |
+| 3.0.x | 4.x | 17+ | Release candidate: `3.0.0-RC1` |
 | 2.0.x | 3.x | 17+ | Bug and security fixes on [`2.x`](https://github.com/enesdurmus/mqtt-spring-boot-starter/tree/2.x) |
 | 1.x | — | — | End of life |
 

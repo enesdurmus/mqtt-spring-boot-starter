@@ -30,6 +30,12 @@ See [Migrating from 2.x](README.md#migrating-from-2x).
 
 ### Fixed
 
+- A saturated listener pool no longer drops messages silently (#19). By default the client now
+  waits for a free listener thread, which applies back-pressure through the broker's
+  `receive-maximum`. `mqtt.listener.overflow=drop` keeps dropping, and reports each dropped message
+  to the listener's error handler as an `MqttListenerOverflowException` with the listener id and
+  topic. Executors supplied as `mqttListenerTaskExecutor` that reject a task are reported the same
+  way.
 - Overlapping topic filters no longer receive the same message twice when the broker sends one
   copy per matching subscription. Subscriptions carry MQTT 5 subscription identifiers whenever
   the broker supports them, and messages are routed by those identifiers (#18).

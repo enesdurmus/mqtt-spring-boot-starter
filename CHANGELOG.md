@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 Targets Spring Boot 4. Spring Boot 3.x users stay on 2.0.x, maintained on the `2.x` branch.
-See [Migrating from 2.x](README.md#migrating-from-2x).
+See [Migrating from 2.x](docs/reference.md#migrating-from-2x).
 
 ### Added
 

@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format follows
 Maintenance line for Spring Boot 3.x. Only bug and security fixes are backported here;
 new features land in 3.x (Spring Boot 4).
 
+### Fixed
+
+- Closing the application while a connect attempt is in progress no longer leaves the client open
+  and the `file` persistence directory locked (#66).
+
 ## [2.0.1] - 2026-12-23
 
 ### Fixed

@@ -5,6 +5,7 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageHeaderAccessor;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -77,6 +78,17 @@ public class MqttMessageHeaderAccessor extends MessageHeaderAccessor {
     public Map<String, String> getUserProperties() {
         Object value = getHeader(MqttHeaders.USER_PROPERTIES);
         return value instanceof Map ? (Map<String, String>) value : Collections.emptyMap();
+    }
+
+    @SuppressWarnings("unchecked")
+    public List<MqttUserProperty> getUserPropertyList() {
+        Object value = getHeader(MqttHeaders.USER_PROPERTY_LIST);
+        if (value instanceof List) {
+            return (List<MqttUserProperty>) value;
+        }
+        return getUserProperties().entrySet().stream()
+                .map(entry -> new MqttUserProperty(entry.getKey(), entry.getValue()))
+                .toList();
     }
 
     @Nullable

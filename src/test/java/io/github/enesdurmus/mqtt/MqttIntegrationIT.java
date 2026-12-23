@@ -3,6 +3,7 @@ package io.github.enesdurmus.mqtt;
 import io.github.enesdurmus.mqtt.annotation.MqttListener;
 import io.github.enesdurmus.mqtt.annotation.Topic;
 import io.github.enesdurmus.mqtt.core.MqttHeaders;
+import io.github.enesdurmus.mqtt.core.MqttUserProperty;
 import io.github.enesdurmus.mqtt.core.MqttMessageHeaderAccessor;
 import io.github.enesdurmus.mqtt.core.MqttOperations;
 import io.github.enesdurmus.mqtt.core.RetainHandling;
@@ -191,6 +192,17 @@ class MqttIntegrationIT {
     }
 
     @Test
+    void repeatedUserPropertiesSurviveTheRoundTrip() {
+        List<MqttUserProperty> sent = List.of(
+                new MqttUserProperty("tag", "a"),
+                new MqttUserProperty("tag", "b"));
+        mqtt.publish("meta/repeated", "x", 1, false, Map.of(MqttHeaders.USER_PROPERTY_LIST, sent));
+
+        await().atMost(10, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(listeners.userPropertyList).containsExactlyElementsOf(sent));
+    }
+
+    @Test
     void bindsEveryDocumentedParameterType() {
         mqtt.publish("binding/all", "payload-text", 1);
 
@@ -286,6 +298,7 @@ class MqttIntegrationIT {
         final List<String> overlapNarrow = new CopyOnWriteArrayList<>();
         final List<Exception> errors = new CopyOnWriteArrayList<>();
         final Map<String, String> userProperties = new ConcurrentHashMap<>();
+        final List<MqttUserProperty> userPropertyList = new CopyOnWriteArrayList<>();
 
         void clear() {
             List.of(readings, deviceEvents, sharedFirst, sharedSecond, texts, lateState,
@@ -293,6 +306,7 @@ class MqttIntegrationIT {
                     overlapWide, overlapNarrow, errors)
                     .forEach(List::clear);
             userProperties.clear();
+            userPropertyList.clear();
         }
 
         @MqttListener(topics = "${sensor.topic}", qos = 1)
@@ -359,6 +373,11 @@ class MqttIntegrationIT {
         @MqttListener(topics = "meta/props", qos = 1)
         void onUserProperties(@Header(MqttHeaders.USER_PROPERTIES) Map<String, String> properties) {
             userProperties.putAll(properties);
+        }
+
+        @MqttListener(topics = "meta/repeated", qos = 1)
+        void onRepeatedUserProperties(@Header(MqttHeaders.USER_PROPERTY_LIST) List<MqttUserProperty> properties) {
+            userPropertyList.addAll(properties);
         }
 
         @MqttListener(topics = "overlap/#", qos = 1)

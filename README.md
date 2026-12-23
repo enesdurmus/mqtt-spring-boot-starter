@@ -110,6 +110,11 @@ public void onEvent(@Topic String topic,
 
 `@Valid` on a `@Payload` parameter is honoured when a `Validator` bean is present.
 
+MQTT 5 lets a user property key repeat. `MqttHeaders.USER_PROPERTIES` is a `Map` holding the first
+value of each key. `MqttHeaders.USER_PROPERTY_LIST` is a `List<MqttUserProperty>` holding every
+property in order. When publishing, set the list to send a key more than once. If a message
+carries both headers, the list wins, so a received message can be forwarded unchanged.
+
 ### Topic placeholders
 
 `${...}` property placeholders and `#{...}` SpEL expressions are resolved in `topics`, `id` and

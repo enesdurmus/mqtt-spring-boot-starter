@@ -101,7 +101,7 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
         properties.setResponseTopic(headers.getResponseTopic());
         properties.setCorrelationData(headers.getCorrelationData());
         properties.setMessageExpiryInterval(headers.getMessageExpiryInterval());
-        properties.setUserProperties(toUserProperties(headers.getUserProperties()));
+        properties.setUserProperties(toUserProperties(headers.getUserPropertyList()));
         target.setProperties(properties);
         return target;
     }
@@ -122,9 +122,9 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
         return value instanceof Number number ? number.intValue() : 0;
     }
 
-    private List<UserProperty> toUserProperties(Map<String, String> source) {
+    private List<UserProperty> toUserProperties(List<MqttUserProperty> source) {
         List<UserProperty> properties = new ArrayList<>(source.size());
-        source.forEach((key, value) -> properties.add(new UserProperty(key, value)));
+        source.forEach(property -> properties.add(new UserProperty(property.name(), property.value())));
         return properties;
     }
 }

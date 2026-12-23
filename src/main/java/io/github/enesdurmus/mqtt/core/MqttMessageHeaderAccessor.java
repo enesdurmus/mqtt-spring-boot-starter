@@ -26,6 +26,7 @@ public class MqttMessageHeaderAccessor extends MessageHeaderAccessor {
         return new MqttMessageHeaderAccessor(message);
     }
 
+    @Nullable
     public String getReceivedTopic() {
         return getHeader(MqttHeaders.RECEIVED_TOPIC, String.class);
     }
@@ -59,8 +60,7 @@ public class MqttMessageHeaderAccessor extends MessageHeaderAccessor {
         return getHeader(MqttHeaders.RESPONSE_TOPIC, String.class);
     }
 
-    @Nullable
-    public byte[] getCorrelationData() {
+    public byte @Nullable [] getCorrelationData() {
         return getHeader(MqttHeaders.CORRELATION_DATA, byte[].class);
     }
 

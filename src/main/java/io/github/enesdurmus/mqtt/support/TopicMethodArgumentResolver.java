@@ -3,6 +3,7 @@ package io.github.enesdurmus.mqtt.support;
 import io.github.enesdurmus.mqtt.annotation.Topic;
 import io.github.enesdurmus.mqtt.core.MqttHeaders;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.MethodParameter;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.handler.invocation.HandlerMethodArgumentResolver;
@@ -18,6 +19,7 @@ public class TopicMethodArgumentResolver implements HandlerMethodArgumentResolve
     }
 
     @Override
+    @Nullable
     public Object resolveArgument(MethodParameter parameter, Message<?> message) {
         if (!String.class.isAssignableFrom(parameter.getParameterType())) {
             throw new IllegalStateException("@Topic parameter must be of type String: " + parameter.getExecutable());

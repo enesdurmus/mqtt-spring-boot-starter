@@ -18,19 +18,19 @@ public class MqttProperties {
      * Broker URL, for example tcp://localhost:1883, ssl://broker.example.com:8883 or
      * ws://localhost:8000/mqtt. Required; the starter backs off entirely when it is absent.
      */
-    private String url;
+    private @Nullable String url;
 
     /**
      * Client identifier. Must be unique per broker connection. Defaults to spring-mqtt- followed
      * by a random token.
      */
-    private String clientId;
+    private @Nullable String clientId;
 
     /** Username for broker authentication. */
-    private String username;
+    private @Nullable String username;
 
     /** Password for broker authentication. */
-    private String password;
+    private @Nullable String password;
 
     /**
      * Whether to start a fresh session, discarding any state the broker holds for this client id.
@@ -42,7 +42,7 @@ public class MqttProperties {
      * How long the broker keeps session state after disconnect. Only meaningful when
      * clean-start is false. Null leaves the broker default in place.
      */
-    private Duration sessionExpiryInterval;
+    private @Nullable Duration sessionExpiryInterval;
 
     /** Interval at which the client pings the broker to keep the connection alive. */
     private Duration keepAliveInterval = Duration.ofSeconds(60);
@@ -75,24 +75,25 @@ public class MqttProperties {
     private Duration reconnectMinDelay = Duration.ofSeconds(1);
 
     /** Longest backoff delay used by automatic reconnect. */
-    private Duration reconnectMaxDelay = Duration.ofSeconds(120);
+    private Duration reconnectMaxDelay = Duration.ofMinutes(2);
 
     /** Maximum number of QoS 1 and 2 messages the broker may have in flight towards this client. */
-    private Integer receiveMaximum;
+    private @Nullable Integer receiveMaximum;
 
     /** Largest packet this client accepts, in bytes. */
-    private Long maximumPacketSize;
+    private @Nullable Long maximumPacketSize;
 
     private final Listener listener = new Listener();
     private final Publisher publisher = new Publisher();
     private final Will will = new Will();
     private final Persistence persistence = new Persistence();
 
+    @Nullable
     public String getUrl() {
         return url;
     }
 
-    public void setUrl(String url) {
+    public void setUrl(@Nullable String url) {
         this.url = url;
     }
 
@@ -101,7 +102,7 @@ public class MqttProperties {
         return clientId;
     }
 
-    public void setClientId(String clientId) {
+    public void setClientId(@Nullable String clientId) {
         this.clientId = clientId;
     }
 
@@ -110,7 +111,7 @@ public class MqttProperties {
         return username;
     }
 
-    public void setUsername(String username) {
+    public void setUsername(@Nullable String username) {
         this.username = username;
     }
 
@@ -119,7 +120,7 @@ public class MqttProperties {
         return password;
     }
 
-    public void setPassword(String password) {
+    public void setPassword(@Nullable String password) {
         this.password = password;
     }
 
@@ -136,7 +137,7 @@ public class MqttProperties {
         return sessionExpiryInterval;
     }
 
-    public void setSessionExpiryInterval(Duration sessionExpiryInterval) {
+    public void setSessionExpiryInterval(@Nullable Duration sessionExpiryInterval) {
         this.sessionExpiryInterval = sessionExpiryInterval;
     }
 
@@ -217,7 +218,7 @@ public class MqttProperties {
         return receiveMaximum;
     }
 
-    public void setReceiveMaximum(Integer receiveMaximum) {
+    public void setReceiveMaximum(@Nullable Integer receiveMaximum) {
         this.receiveMaximum = receiveMaximum;
     }
 
@@ -226,7 +227,7 @@ public class MqttProperties {
         return maximumPacketSize;
     }
 
-    public void setMaximumPacketSize(Long maximumPacketSize) {
+    public void setMaximumPacketSize(@Nullable Long maximumPacketSize) {
         this.maximumPacketSize = maximumPacketSize;
     }
 
@@ -255,7 +256,7 @@ public class MqttProperties {
         private Type type = Type.MEMORY;
 
         /** Directory for FILE persistence. Defaults to the working directory. */
-        private String directory;
+        private @Nullable String directory;
 
         public Type getType() {
             return type;
@@ -270,7 +271,7 @@ public class MqttProperties {
             return directory;
         }
 
-        public void setDirectory(String directory) {
+        public void setDirectory(@Nullable String directory) {
             this.directory = directory;
         }
 
@@ -287,7 +288,7 @@ public class MqttProperties {
         private int concurrency = 3;
 
         /** Upper bound on threads; the pool only grows past the core size once the queue is full. */
-        private Integer maxConcurrency;
+        private @Nullable Integer maxConcurrency;
 
         /** How many messages may wait for a free thread. */
         private int queueCapacity = 100;
@@ -314,7 +315,7 @@ public class MqttProperties {
             return maxConcurrency != null ? maxConcurrency : concurrency * 2;
         }
 
-        public void setMaxConcurrency(Integer maxConcurrency) {
+        public void setMaxConcurrency(@Nullable Integer maxConcurrency) {
             this.maxConcurrency = maxConcurrency;
         }
 
@@ -369,7 +370,7 @@ public class MqttProperties {
     public static class Will {
 
         /** Topic to publish the will to. Leaving this empty disables the will. */
-        private String topic;
+        private @Nullable String topic;
 
         /** Will payload. Empty by default. */
         private String payload = "";
@@ -383,7 +384,7 @@ public class MqttProperties {
             return topic;
         }
 
-        public void setTopic(String topic) {
+        public void setTopic(@Nullable String topic) {
             this.topic = topic;
         }
 

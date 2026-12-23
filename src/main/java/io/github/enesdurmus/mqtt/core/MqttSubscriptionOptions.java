@@ -1,6 +1,7 @@
 package io.github.enesdurmus.mqtt.core;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Immutable MQTT 5 subscription options for a topic filter.
@@ -67,7 +68,7 @@ public final class MqttSubscriptionOptions {
     }
 
     @Override
-    public boolean equals(Object o) {
+    public boolean equals(@Nullable Object o) {
         if (this == o) {
             return true;
         }

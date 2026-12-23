@@ -2,6 +2,7 @@ package io.github.enesdurmus.mqtt.listener;
 
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionOptions;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.messaging.MessageHandler;
 
 import java.util.List;
@@ -26,6 +27,7 @@ public interface MqttListenerEndpoint {
     boolean isAutoStartup();
 
     /** Error handler for this endpoint, or {@code null} to use the application-wide one. */
+    @Nullable
     MqttListenerErrorHandler getErrorHandler();
 
     /** Creates the handler invoked for each message. Called once, when the container starts. */

@@ -78,7 +78,7 @@ That is the whole required configuration; the starter backs off entirely when `m
 | `mqtt.fail-fast` | Fail application startup if the broker is unreachable | `false` |
 | `mqtt.connect-retry-interval` | Delay between connect attempts until the first successful connect | `10s` |
 | `mqtt.automatic-reconnect` | Reconnect after losing an established connection | `true` |
-| `mqtt.reconnect-min-delay` / `mqtt.reconnect-max-delay` | Reconnect backoff bounds | `1s` / `120s` |
+| `mqtt.reconnect-min-delay` / `mqtt.reconnect-max-delay` | Reconnect backoff bounds | `1s` / `2m` |
 | `mqtt.receive-maximum` | Max in-flight QoS 1/2 messages towards this client | broker default |
 | `mqtt.maximum-packet-size` | Largest accepted packet, in bytes | broker default |
 | `mqtt.persistence.type` | Where in-flight QoS 1/2 messages are kept: `memory` or `file` | `memory` |

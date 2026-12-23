@@ -5,6 +5,7 @@ import io.github.enesdurmus.mqtt.annotation.MqttListener;
 import io.github.enesdurmus.mqtt.core.MqttMessageHeaderAccessor;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionOptions;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.handler.annotation.support.MessageHandlerMethodFactory;
@@ -26,7 +27,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
     private final List<String> topics;
     private final MqttSubscriptionOptions subscriptionOptions;
     private final boolean autoStartup;
-    private final MqttListenerErrorHandler errorHandler;
+    private final @Nullable MqttListenerErrorHandler errorHandler;
     private final Supplier<Object> beanSupplier;
     private final Method method;
     private final MessageHandlerMethodFactory handlerMethodFactory;
@@ -35,7 +36,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
                                List<String> topics,
                                MqttSubscriptionOptions subscriptionOptions,
                                boolean autoStartup,
-                               MqttListenerErrorHandler errorHandler,
+                               @Nullable MqttListenerErrorHandler errorHandler,
                                Supplier<Object> beanSupplier,
                                Method method,
                                MessageHandlerMethodFactory handlerMethodFactory) {
@@ -71,6 +72,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
     }
 
     @Override
+    @Nullable
     public MqttListenerErrorHandler getErrorHandler() {
         return errorHandler;
     }

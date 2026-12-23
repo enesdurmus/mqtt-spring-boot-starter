@@ -31,6 +31,13 @@ See [Migrating from 2.x](README.md#migrating-from-2x).
   `JacksonMqttMessageConverterFactory.create(...)` now takes a `JsonMapper`.
 - The health contribution uses Spring Boot 4's `spring-boot-health` module.
 
+- Nullability is now checked at build time with NullAway, and the annotations say what the code
+  does. These now return `@Nullable`, which Kotlin callers will see:
+  - `MqttMessageHeaderAccessor.getReceivedTopic()`
+  - `MqttListenerEndpoint.getErrorHandler()`
+  - `MqttListenerEndpointRegistrar.getRegistry()` and `getContainerFactory()`
+  - the `MqttProperties` getters for settings without a default
+
 ### Deprecated
 
 - `Jackson2MqttMessageConverterFactory`, the Jackson 2 converter, used only when Jackson 3 is absent.

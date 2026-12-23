@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.Assert;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,6 +55,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     private final TaskScheduler scheduler;
     private final Executor eventExecutor;
     private final @Nullable ExecutorService ownedEventExecutor;
+    private final @Nullable ThreadPoolTaskScheduler ownedScheduler;
     private final CopyOnWriteArrayList<MqttConnectionListener> listeners = new CopyOnWriteArrayList<>();
     private final AtomicLong connectionEpoch = new AtomicLong();
 
@@ -63,6 +65,17 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     private volatile boolean running;
     private volatile boolean everConnected;
     private @Nullable ScheduledFuture<?> pendingConnect;
+
+    /**
+     * Creates a connection that runs its connect attempts and notifies its listeners on threads
+     * of its own, stopped on {@link #destroy()}.
+     */
+    public MqttConnection(String clientId,
+                          MqttAsyncClient client,
+                          MqttConnectionOptions options,
+                          MqttConnectionSettings settings) {
+        this(clientId, client, options, settings, null, null);
+    }
 
     /**
      * Creates a connection that notifies its listeners on a thread of its own.
@@ -80,7 +93,8 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     /**
      * Creates a connection that notifies its listeners through {@code eventExecutor}.
      *
-     * @param scheduler     runs the background connect attempts
+     * @param scheduler     runs the background connect attempts. {@code null} creates a single
+     *                      dedicated thread, stopped on {@link #destroy()}.
      * @param eventExecutor runs listener notifications; must run tasks one at a time, in
      *                      submission order. {@code null} creates a single dedicated thread,
      *                      stopped on {@link #destroy()}.
@@ -89,18 +103,29 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
                           MqttAsyncClient client,
                           MqttConnectionOptions options,
                           MqttConnectionSettings settings,
-                          TaskScheduler scheduler,
+                          @Nullable TaskScheduler scheduler,
                           @Nullable Executor eventExecutor) {
         Assert.hasText(clientId, "clientId must not be empty");
         Assert.notNull(client, "client must not be null");
         Assert.notNull(options, "options must not be null");
         Assert.notNull(settings, "settings must not be null");
-        Assert.notNull(scheduler, "scheduler must not be null");
         this.clientId = clientId;
         this.client = client;
         this.options = options;
         this.settings = settings;
-        this.scheduler = scheduler;
+        if (scheduler != null) {
+            this.scheduler = scheduler;
+            this.ownedScheduler = null;
+        } else {
+            ThreadPoolTaskScheduler owned = new ThreadPoolTaskScheduler();
+            owned.setPoolSize(1);
+            owned.setThreadNamePrefix("mqtt-connect-" + clientId + "-");
+            owned.setDaemon(true);
+            owned.setWaitForTasksToCompleteOnShutdown(false);
+            owned.initialize();
+            this.scheduler = owned;
+            this.ownedScheduler = owned;
+        }
         if (eventExecutor != null) {
             this.eventExecutor = eventExecutor;
             this.ownedEventExecutor = null;
@@ -204,6 +229,9 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
             client.close(true);
         } catch (MqttException e) {
             log.warn("Failed to close MQTT client [{}]: {}", clientId, e.getMessage());
+        }
+        if (ownedScheduler != null) {
+            ownedScheduler.shutdown();
         }
         if (ownedEventExecutor != null) {
             ownedEventExecutor.shutdown();

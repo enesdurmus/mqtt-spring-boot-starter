@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
 ## [3.0.0-RC1] - 2026-12-24
 
 Targets Spring Boot 4. Spring Boot 3.x users stay on 2.0.x, maintained on the `2.x` branch.
@@ -156,6 +158,7 @@ apart from the new MQTT 5 additions.
 
 Last MQTT 3.1.1 release. See the [release notes](https://github.com/enesdurmus/mqtt-spring-boot-starter/releases).
 
+[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v3.0.0-RC1...HEAD
 [3.0.0-RC1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v3.0.0-RC1
 [2.0.1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v2.0.0

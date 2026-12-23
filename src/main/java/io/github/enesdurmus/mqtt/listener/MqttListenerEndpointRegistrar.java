@@ -18,9 +18,9 @@ public class MqttListenerEndpointRegistrar implements InitializingBean {
 
     private final List<Registration> registrations = new ArrayList<>();
 
-    private MqttListenerEndpointRegistry registry;
-    private MqttListenerContainerFactory containerFactory;
-    private MessageHandlerMethodFactory messageHandlerMethodFactory;
+    private @Nullable MqttListenerEndpointRegistry registry;
+    private @Nullable MqttListenerContainerFactory containerFactory;
+    private @Nullable MessageHandlerMethodFactory messageHandlerMethodFactory;
 
     /** Registers an endpoint with the default container factory. */
     public void registerEndpoint(MqttListenerEndpoint endpoint) {
@@ -37,6 +37,7 @@ public class MqttListenerEndpointRegistrar implements InitializingBean {
         this.registry = registry;
     }
 
+    @Nullable
     public MqttListenerEndpointRegistry getRegistry() {
         return registry;
     }
@@ -45,6 +46,7 @@ public class MqttListenerEndpointRegistrar implements InitializingBean {
         this.containerFactory = containerFactory;
     }
 
+    @Nullable
     public MqttListenerContainerFactory getContainerFactory() {
         return containerFactory;
     }

@@ -51,7 +51,7 @@ public class MqttListenerAnnotationBeanPostProcessor
     private final Set<Class<?>> nonAnnotatedClasses = ConcurrentHashMap.newKeySet();
 
     private ConfigurableBeanFactory beanFactory;
-    private BeanExpressionResolver expressionResolver;
+    private @Nullable BeanExpressionResolver expressionResolver;
     private BeanExpressionContext expressionContext;
 
     @Override

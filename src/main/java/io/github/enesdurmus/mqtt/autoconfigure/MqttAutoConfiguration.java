@@ -52,6 +52,7 @@ import org.springframework.messaging.handler.annotation.support.MessageHandlerMe
 import org.springframework.messaging.handler.invocation.HandlerMethodArgumentResolver;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.Validator;
 
@@ -287,7 +288,9 @@ public class MqttAutoConfiguration {
     }
 
     private static MqttConnectionSettings buildSettings(MqttProperties props) {
-        return MqttConnectionSettings.builder(props.getUrl())
+        String url = props.getUrl();
+        Assert.state(StringUtils.hasText(url), "mqtt.url must be set");
+        return MqttConnectionSettings.builder(url)
                 .connectionTimeout(props.getConnectionTimeout())
                 .actionTimeout(props.getActionTimeout())
                 .disconnectTimeout(props.getDisconnectTimeout())

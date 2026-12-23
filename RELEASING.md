@@ -21,9 +21,10 @@ uploading anything if the tag and the POM version disagree.
    git tag -a v2.0.0 -m "v2.0.0"
    git push origin main --follow-tags
    ```
-7. The workflow verifies the version, deploys to Central and opens the GitHub release. Check
-   [Central](https://central.sonatype.com/artifact/io.github.enesdurmus/mqtt-spring-boot-starter)
-   once it finishes; publication can take a few minutes to become searchable.
+7. The workflow verifies the version, deploys to Central, waits until Central has published the
+   release and then opens the GitHub release. Nothing needs approving in the Central Portal. The
+   new version can take a little longer to show up in
+   [search](https://central.sonatype.com/artifact/io.github.enesdurmus/mqtt-spring-boot-starter).
 
 ## If a release fails
 

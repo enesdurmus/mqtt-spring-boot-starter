@@ -53,9 +53,8 @@
         <project.build.outputTimestamp>2026-08-15T00:00:00Z</project.build.outputTimestamp>
 
         <!-- Dependency versions -->
-        <spring-boot.version>3.5.6</spring-boot.version>
+        <spring-boot.version>4.2.1</spring-boot.version>
         <paho.version>1.2.5</paho.version>
-        <testcontainers.version>1.21.4</testcontainers.version>
 
         <!-- Plugin versions -->
         <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
@@ -71,15 +70,6 @@
 
     <dependencyManagement>
         <dependencies>
-            <!-- Test-only. Imported before the Boot BOM so it wins: Testcontainers before 1.21.4
-                 speaks Docker API 1.32, which Docker Engine 29+ rejects. -->
-            <dependency>
-                <groupId>org.testcontainers</groupId>
-                <artifactId>testcontainers-bom</artifactId>
-                <version>${testcontainers.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
             <!-- Imported, not inherited: spring-boot-starter-parent is for applications and
                  would impose its build conventions on anyone resolving this POM. -->
             <dependency>
@@ -116,25 +106,23 @@
         </dependency>
 
         <!-- Optional: the JSON converter is only auto-configured when Jackson is present.
-             Consumers publishing raw byte[]/String need no JSON dependency. -->
+             Consumers publishing raw byte[]/String need no JSON dependency. Jackson 3 is
+             Spring Boot 4's default; Jackson 2 is still picked up when it is the only one. -->
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
             <optional>true</optional>
         </dependency>
+        <!-- Optional: health contribution, active only when the application uses Spring Boot's
+             health support (spring-boot-health, pulled in by actuator). -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-actuator-autoconfigure</artifactId>
-            <optional>true</optional>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-configuration-processor</artifactId>
-            <optional>true</optional>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-autoconfigure-processor</artifactId>
+            <artifactId>spring-boot-health</artifactId>
             <optional>true</optional>
         </dependency>
 
@@ -144,13 +132,23 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>junit-jupiter</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-jackson</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-jackson2</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>hivemq</artifactId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-hivemq</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -169,6 +167,20 @@
                         <compilerArgs>
                             <arg>-Xlint:all,-processing</arg>
                         </compilerArgs>
+                        <!-- Declared explicitly: since JDK 23 javac no longer runs processors it
+                             merely finds on the classpath, which would silently drop the
+                             configuration and auto-configuration metadata from the jar. -->
+                        <annotationProcessorPathsUseDepMgmt>true</annotationProcessorPathsUseDepMgmt>
+                        <annotationProcessorPaths>
+                            <path>
+                                <groupId>org.springframework.boot</groupId>
+                                <artifactId>spring-boot-configuration-processor</artifactId>
+                            </path>
+                            <path>
+                                <groupId>org.springframework.boot</groupId>
+                                <artifactId>spring-boot-autoconfigure-processor</artifactId>
+                            </path>
+                        </annotationProcessorPaths>
                     </configuration>
                 </plugin>
                 <plugin>

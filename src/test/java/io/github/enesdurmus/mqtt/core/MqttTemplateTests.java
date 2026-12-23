@@ -1,6 +1,5 @@
 package io.github.enesdurmus.mqtt.core;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.enesdurmus.mqtt.support.JacksonMqttMessageConverterFactory;
 import io.github.enesdurmus.mqtt.support.MqttMessageConverters;
 
@@ -32,7 +31,7 @@ class MqttTemplateTests {
         connection = mock(MqttConnection.class);
         template = new MqttTemplate(connection, true);
         List<MessageConverter> converters = MqttMessageConverters.defaults();
-        converters.add(JacksonMqttMessageConverterFactory.create(new ObjectMapper()));
+        converters.add(JacksonMqttMessageConverterFactory.create(null));
         template.setMessageConverter(new CompositeMessageConverter(converters));
     }
 

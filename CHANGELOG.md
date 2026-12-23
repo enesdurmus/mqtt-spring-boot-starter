@@ -7,6 +7,24 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 Targets Spring Boot 4. Spring Boot 3.x users stay on 2.0.x, maintained on the `2.x` branch.
+See [Migrating from 2.x](README.md#migrating-from-2x).
+
+### Changed
+
+- **Spring Boot 4 and Spring Framework 7** are the new baseline.
+- **Jackson 3** is the default JSON library; the converter picks up the application's `JsonMapper`.
+  `JacksonMqttMessageConverterFactory.create(...)` now takes a `JsonMapper`.
+- The health contribution uses Spring Boot 4's `spring-boot-health` module.
+
+### Deprecated
+
+- `Jackson2MqttMessageConverterFactory`, the Jackson 2 converter, used only when Jackson 3 is absent.
+  Deprecated for removal, following Spring Framework.
+
+### Fixed
+
+- Configuration and auto-configuration metadata are generated on JDK 23+, which no longer runs
+  annotation processors found on the classpath implicitly.
 
 ## [2.0.0] - 2026-08-15
 

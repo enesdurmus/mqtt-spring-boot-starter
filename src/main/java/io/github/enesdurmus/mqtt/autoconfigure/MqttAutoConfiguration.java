@@ -134,9 +134,9 @@ public class MqttAutoConfiguration {
         executor.setThreadNamePrefix("mqtt-listener-");
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds((int) listener.getShutdownTimeout().toSeconds());
-        executor.setRejectedExecutionHandler((task, pool) -> log.error(
-                "MQTT listener pool saturated, dropping a message. "
-                        + "Raise mqtt.listener.concurrency or mqtt.listener.queue-capacity."));
+        if (listener.getOverflow() == MqttProperties.Listener.Overflow.BLOCK) {
+            executor.setRejectedExecutionHandler(new BlockingRejectedExecutionHandler());
+        }
         executor.initialize();
         return executor;
     }

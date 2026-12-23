@@ -3,7 +3,6 @@
 Everything the starter does, in detail. For a quick start see the [README](../README.md).
 
 - [Requirements](#requirements)
-- [Packages](#packages)
 - [Configuration](#configuration)
 - [Listening](#listening)
   - [Argument binding](#argument-binding)
@@ -30,28 +29,11 @@ Everything the starter does, in detail. For a quick start see the [README](../RE
 
 ## Requirements
 
-Requires a broker that speaks **MQTT 5** (Mosquitto 2.x, HiveMQ,
-EMQX, VerneMQ, AWS IoT Core). Jackson is optional: JSON payloads need Jackson 3
-(`tools.jackson.core:jackson-databind`, which `spring-boot-starter-json` brings), or Jackson 2 when it
-is the only Jackson on the classpath. GraalVM native images are supported out of the box.
+- An MQTT 5 broker.
+- Jackson 3 for JSON payloads (`spring-boot-starter-json` brings it). Jackson 2 is used when it is
+  the only Jackson on the classpath.
 
-The MQTT client underneath is [Eclipse Paho](https://github.com/eclipse-paho/paho.mqtt.java) MQTT v5,
-version 1.2.5, which has had no release for several years. `@MqttListener`, `MqttOperations` and
-the message headers do not expose Paho types. `MqttConnectionOptionsCustomizer`, an
-`MqttClientPersistence` bean and `MqttConnection` do, and would change if the client were
-replaced. Follow [#28](https://github.com/enesdurmus/mqtt-spring-boot-starter/issues/28) for that
-decision.
-
-## Packages
-
-| Package | Contents |
-|---|---|
-| `io.github.enesdurmus.mqtt` | Exceptions — everything thrown across the API extends `MqttClientException` |
-| `…mqtt.annotation` | `@MqttListener`, `@Topic` |
-| `…mqtt.core` | `MqttOperations` / `MqttTemplate`, `MqttConnection` / `MqttConnectionSettings`, `MqttSubscriptionManager`, `MqttHeaders`, `MqttMessageHeaderAccessor`, `MqttSubscriptionOptions` |
-| `…mqtt.listener` | Endpoints, containers, `MqttListenerEndpointRegistry`, `MqttListenerConfigurer`, `MqttListenerErrorHandler` |
-| `…mqtt.support` | Argument resolvers, `MqttMessageConverters` and other extension points |
-| `…mqtt.autoconfigure` | `MqttAutoConfiguration`, `MqttProperties`, health indicator |
+The client underneath is [Eclipse Paho](https://github.com/eclipse-paho/paho.mqtt.java) MQTT v5.
 
 ## Configuration
 
@@ -60,7 +42,7 @@ mqtt:
   url: tcp://localhost:1883
 ```
 
-That is the whole required configuration; the starter backs off entirely when `mqtt.url` is absent.
+That is all that is required. Without `mqtt.url` the starter stays inactive.
 
 <details>
 <summary>All properties</summary>
@@ -99,8 +81,8 @@ That is the whole required configuration; the starter backs off entirely when `m
 
 ### Argument binding
 
-Listener methods use Spring's own messaging annotations, plus `@Topic` for the concrete topic a
-message arrived on:
+Listener methods use Spring's messaging annotations, plus `@Topic` for the topic a message arrived
+on:
 
 ```java
 @MqttListener(topics = "devices/+/events", qos = 1)
@@ -122,10 +104,8 @@ public void onEvent(@Topic String topic,
 
 `@Valid` on a `@Payload` parameter is honoured when a `Validator` bean is present.
 
-MQTT 5 lets a user property key repeat. `MqttHeaders.USER_PROPERTIES` is a `Map` holding the first
-value of each key. `MqttHeaders.USER_PROPERTY_LIST` is a `List<MqttUserProperty>` holding every
-property in order. When publishing, set the list to send a key more than once. If a message
-carries both headers, the list wins, so a received message can be forwarded unchanged.
+User properties are available as a `Map` (`MqttHeaders.USER_PROPERTIES`) and, including repeated
+keys, as a `List<MqttUserProperty>` (`MqttHeaders.USER_PROPERTY_LIST`).
 
 ### Topic placeholders
 
@@ -140,33 +120,25 @@ public void onSensor(@Payload SensorData data) {
 
 ### Multiple listeners on one topic
 
-Every listener subscribed to a filter receives every message. The starter keeps one broker
-subscription per filter, merges the listeners' options, fans messages out, and only unsubscribes
-once the last listener is gone.
-
-Overlapping filters, such as `devices/#` and `devices/pump`, each receive a matching message
-exactly once. The starter tags every subscription with an MQTT 5 subscription identifier and routes
-by the identifiers the broker attaches. With a broker that does not support subscription
-identifiers, or with `MqttConnectionOptions.setUseSubscriptionIdentifiers(false)`, messages are
-routed by topic. A broker that then sends one copy per matching subscription delivers duplicates.
+Every listener on a filter receives every message, and overlapping filters such as `devices/#`
+and `devices/pump` each receive a matching message once.
 
 ### Shared subscriptions
 
-To spread a stream across several instances of a service, subscribe through an MQTT 5 shared
-subscription. The broker hands each message to one subscriber of the group:
+To spread messages across instances of a service, use a shared subscription. The broker hands
+each message to one member of the group:
 
 ```java
 @MqttListener(topics = "$share/order-workers/orders/+/created", qos = 1)
 void onOrderCreated(@Topic String topic, @Payload Order order) { }
 ```
 
-`@Topic` binds the topic the message was published on (`orders/17/created`), not the filter.
-`noLocal` is not allowed on shared subscriptions (MQTT-3.8.3-4); invalid filters fail at startup.
+`@Topic` binds the published topic (`orders/17/created`), not the filter.
 
 ## Retained messages
 
-Retained messages are the broker's last-known-value store: a subscriber receives the retained
-message for a topic the moment it subscribes, without waiting for the next publish.
+A retained message is the broker's last known value for a topic, delivered to every new
+subscriber.
 
 ### Publishing retained messages
 
@@ -178,7 +150,7 @@ mqtt.clearRetained("devices/pump-1/state", 1);                  // removes the s
 
 ### Controlling the replay on subscribe
 
-MQTT 5 lets a subscriber decide whether it wants that replay at all:
+A listener can choose whether it gets that replay:
 
 ```java
 // Never receive the retained replay — only live events from here on.
@@ -201,9 +173,8 @@ public void onStateOnce(@Payload State state) {
 
 ### Telling retained apart from live
 
-By default the broker clears the RETAIN flag on forwarded messages, so
-`@Header(MqttHeaders.RECEIVED_RETAINED)` is only ever `true` for the replay at subscribe time.
-`retainAsPublished = true` makes the broker preserve the flag as published:
+`@Header(MqttHeaders.RECEIVED_RETAINED)` is `true` for the replay on subscribe. With
+`retainAsPublished = true` it also reflects the flag of live messages:
 
 ```java
 @MqttListener(topics = "devices/+/state", retainAsPublished = true)
@@ -215,11 +186,11 @@ public void onState(@Payload State state,
 }
 ```
 
-`noLocal = true` additionally suppresses messages this same client published.
+`noLocal = true` skips messages this client published itself.
 
 ## Publishing
 
-`MqttOperations` extends Spring's `MessageSendingOperations`, so both styles are available:
+`MqttOperations` offers `publish` methods and Spring's `MessageSendingOperations`:
 
 ```java
 @Service
@@ -241,11 +212,11 @@ class Notifier {
 }
 ```
 
-Failures raise `MqttPublishException`; Paho's checked exceptions never cross the API.
+Failures raise `MqttPublishException`.
 
 ## Programmatic listeners
 
-When topics are only known at runtime, register endpoints through `MqttListenerConfigurer`:
+For topics known only at runtime, register endpoints through `MqttListenerConfigurer`:
 
 ```java
 @Configuration
@@ -268,7 +239,7 @@ class DeviceListeners implements MqttListenerConfigurer {
 
 ## Managing listeners at runtime
 
-Containers can be started and stopped by id without touching the broker connection:
+Listeners can be stopped and started by id:
 
 ```java
 @Autowired
@@ -278,11 +249,11 @@ registry.getListenerContainer("sensor-listener").stop();
 registry.getListenerContainerIds();
 ```
 
-Use `autoStartup = "false"` on `@MqttListener` to register a listener without subscribing at startup.
+`autoStartup = "false"` registers a listener without starting it.
 
 ## Error handling
 
-Listener failures go to an error handler instead of killing the subscription.
+Exceptions thrown by a listener go to an error handler:
 
 ```java
 @Bean
@@ -297,40 +268,23 @@ public void onCritical(@Payload CriticalEvent event) {
 
 ### When listeners fall behind
 
-Messages are handed from the MQTT client to the listener pool (`mqtt.listener.*`). If every thread
-is busy and the queue is full:
+When every listener thread is busy and the queue (`mqtt.listener.*`) is full:
 
-- **`block` (default):** the client waits for a free slot before taking the next message, so
-  deliveries on the connection pause. The broker stops sending once `receive-maximum` messages are
-  unacknowledged, and nothing is lost. A listener must not wait for another MQTT message to arrive,
-  such as a reply to a request it published, because that message waits behind it.
+- **`block` (default):** deliveries pause until a thread is free, and nothing is lost. A listener
+  must therefore not wait for another MQTT message, such as a reply, to arrive.
 - **`drop`:** the message is discarded and reported to the error handler as an
   `MqttListenerOverflowException`.
 
-Either way, a QoS 1 or 2 message is acknowledged once it is handed to the pool, not once the
-listener returns. A message that is queued or being processed when the application crashes is not
-redelivered.
-
 ## Connection lifecycle
 
-The broker connection is established when the application context starts, not when beans are
-created.
+The client connects when the application starts.
 
-- **By default** startup does not wait for the broker. The client connects in the background,
-  retrying every `mqtt.connect-retry-interval` until the broker is reachable; after the first
-  successful connect, Paho's automatic reconnect takes over (`mqtt.reconnect-min-delay` /
-  `mqtt.reconnect-max-delay`).
-- **With `mqtt.fail-fast: true`** startup blocks until the client is connected and fails if it
-  cannot connect.
+- **By default** startup does not wait for the broker. The client keeps retrying in the background
+  and reconnects on its own after a connection is lost.
+- **With `mqtt.fail-fast: true`** startup fails if the broker cannot be reached.
 
-Listeners can be registered whatever the connection state. Subscriptions made while disconnected
-are sent as soon as the client connects, and every subscription is sent again after a reconnect,
-since the broker may have dropped the session. Each one is sent at most once per connection, so
-retained messages are not delivered twice.
-
-Declare an `MqttConnectionListener` bean to observe the connection. Notifications arrive in order
-on a dedicated thread, not Paho's network thread, so a listener may subscribe or publish and wait
-for the acknowledgement:
+Subscriptions are restored automatically after every connect. To observe the connection, declare
+an `MqttConnectionListener` bean:
 
 ```java
 @Bean
@@ -347,8 +301,7 @@ MqttConnectionListener connectionLogger() {
 
 ### Persistent sessions
 
-To keep subscriptions and queued messages across restarts, the broker needs to recognise the
-client:
+To keep subscriptions and queued messages across restarts:
 
 ```yaml
 mqtt:
@@ -360,17 +313,11 @@ mqtt:
     directory: /var/lib/order-service/mqtt
 ```
 
-Without `mqtt.client-id`, every start connects under a new random id. The broker cannot hand the
-old session back, and the session stays on the broker until it expires. The starter logs a
-warning when a persistent session is configured without a client id.
+A fixed `mqtt.client-id` is required. With a random one the broker cannot resume the session.
 
 ## Extension points
 
-Every bean the starter declares is conditional; declaring your own replaces it.
-
-The starter declares no `Executor` or `TaskScheduler` beans of its own: its threads are internal,
-so Spring Boot's `applicationTaskExecutor` and `taskScheduler`, which back `@Async` and
-`@Scheduled`, stay in place.
+Declaring any of these beans replaces the starter's default:
 
 | Bean / interface | Replaces |
 |---|---|
@@ -384,7 +331,7 @@ so Spring Boot's `applicationTaskExecutor` and `taskScheduler`, which back `@Asy
 | `TaskScheduler` named `mqttTaskScheduler` | The thread that runs connect attempts |
 | `MqttListenerConfigurer` | Programmatic endpoint registration |
 
-TLS example:
+For example, TLS:
 
 ```java
 @Bean
@@ -395,16 +342,13 @@ MqttConnectionOptionsCustomizer tlsCustomizer(SSLContext sslContext) {
 
 ## Actuator
 
-With `spring-boot-starter-actuator` (or `spring-boot-health`) on the classpath, `/actuator/health`
-gets an `mqtt` component. It is `UP` while the client is connected and `DOWN` otherwise, with
-the client id and the state of every listener as details. Disable it with
-`management.health.mqtt.enabled: false`.
+With Actuator, `/actuator/health` includes an `mqtt` component that is `UP` while connected. Disable
+it with `management.health.mqtt.enabled: false`.
 
 ### Kubernetes probes
 
-A broker outage should take the pod out of rotation, not restart it. Restarting does not bring
-the broker back, and the client already reconnects on its own. Add `mqtt` to the readiness group
-only:
+A broker outage should take the pod out of rotation, not restart it. Add `mqtt` to the readiness
+group only:
 
 ```yaml
 management:
@@ -417,34 +361,22 @@ management:
           include: readinessState,mqtt
 ```
 
-Point the liveness probe at `/actuator/health/liveness`, which only reports `livenessState`. Do
-not point it at `/actuator/health`, which includes `mqtt`. If the application serves traffic that
-does not need the broker, keep `mqtt` out of readiness as well.
+Point the liveness probe at `/actuator/health/liveness`, not at `/actuator/health`.
 
 ## Delivery guarantees
 
 **Receiving**
 
-- QoS 0 messages are delivered at most once.
-- A QoS 1 or 2 message is acknowledged once it is handed to the listener pool, not once the
-  listener returns. A message still queued or running when the process dies is not redelivered.
-  See [When listeners fall behind](#when-listeners-fall-behind).
-- A listener that throws does not cause a redelivery. The message goes to the error handler,
-  which is the place to dead-letter it.
-- QoS 1 may deliver a message more than once. `MqttHeaders.DUPLICATE` marks a redelivery the
-  broker knows about, and listeners should be idempotent.
-- The broker queues messages for a client that is offline only within a persistent session; see
-  [Persistent sessions](#persistent-sessions).
+- A QoS 1 or 2 message is acknowledged when it is handed to a listener thread. A message still
+  being processed when the application stops abruptly is not redelivered.
+- A listener exception does not cause a redelivery; handle it in the error handler.
+- QoS 1 can deliver a message twice, so listeners should be idempotent.
 
 **Publishing**
 
-- With `mqtt.publisher.await-delivery: true` (the default), a QoS 1 or 2 publish returns once the
-  broker acknowledges it. Any failure raises `MqttPublishException`. A timeout
-  (`mqtt.action-timeout`) means the outcome is unknown: the message may still arrive.
-- Publishing while disconnected fails immediately with `MqttPublishException`. Nothing is buffered
-  for later.
-- With `await-delivery: false`, `publish` returns as soon as the client has queued the message,
-  and later failures are not reported.
+- By default a QoS 1 or 2 publish returns once the broker has acknowledged it, and failures raise
+  `MqttPublishException`.
+- Publishing while disconnected fails right away; nothing is buffered.
 
 ## Migrating from 2.x
 
@@ -463,25 +395,5 @@ does not need the broker, keep `mqtt` out of readiness as well.
 
 ## Migrating from 1.x
 
-2.0.0 moves from Paho MQTT 3.1.1 to Paho MQTT 5 and removes Paho types from the public API.
-
-Types are also split out of the single flat package — see [Packages](#packages). The names are
-unchanged, so search and replace `import io.github.enesdurmus.mqtt.` and let the compiler point
-out the rest.
-
-| 1.x | 2.0.0 |
-|---|---|
-| `MqttTemplate` | `MqttOperations` (`MqttTemplate` is the implementation) |
-| `publish(topic, payload)` throws `MqttException` | Same signature, throws unchecked `MqttPublishException` |
-| `io.github.enesdurmus.mqtt.Payload` / `Header` | `org.springframework.messaging.handler.annotation.Payload` / `Header` |
-| `@Header("qos")`, `@Header("retained")` | `@Header(MqttHeaders.RECEIVED_QOS)`, `@Header(MqttHeaders.RECEIVED_RETAINED)` |
-| `org.eclipse.paho…MqttMessage` parameter | `Message<byte[]>` or `MqttMessageHeaderAccessor` |
-| `MqttMessageHandler` | `org.springframework.messaging.MessageHandler` |
-| `MqttListenerContainerFactory.createContainer(...)` builder | `SimpleMqttListenerEndpoint.builder(...)` + `MqttListenerConfigurer` |
-| `mqtt.clean-session` | `mqtt.clean-start` |
-| `mqtt.concurrency`, `mqtt.queue-capacity` | `mqtt.listener.concurrency`, `mqtt.listener.queue-capacity` |
-| `mqtt.keep-alive-interval: 60` (seconds) | `mqtt.keep-alive-interval: 60s` (duration) |
-
-Two behavioural fixes worth knowing about: several listeners may now share a topic (previously the
-last registration silently displaced the others), and payloads are UTF-8 rather than the platform
-default charset.
+Upgrade to 2.0 first; see the
+[2.x migration guide](https://github.com/enesdurmus/mqtt-spring-boot-starter/blob/2.x/README.md#migrating-from-1x).

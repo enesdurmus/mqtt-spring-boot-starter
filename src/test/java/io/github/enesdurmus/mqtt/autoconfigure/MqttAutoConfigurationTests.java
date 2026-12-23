@@ -390,4 +390,52 @@ class MqttAutoConfigurationTests {
                 .run(context -> assertThat(listenerRejectionHandler(context))
                         .isInstanceOf(java.util.concurrent.ThreadPoolExecutor.AbortPolicy.class));
     }
+
+    private static Object clientPersistence(org.springframework.context.ApplicationContext context) {
+        Object client = ReflectionTestUtils.getField(context.getBean(MqttConnection.class), "client");
+        return ReflectionTestUtils.getField(client, "persistence");
+    }
+
+    @Test
+    void inFlightMessagesAreKeptInMemoryByDefault() {
+        runner.withPropertyValues(UNREACHABLE_BROKER)
+                .run(context -> assertThat(clientPersistence(context))
+                        .isInstanceOf(org.eclipse.paho.mqttv5.client.persist.MemoryPersistence.class));
+    }
+
+    @Test
+    void filePersistenceUsesTheConfiguredDirectory(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+        runner.withPropertyValues(UNREACHABLE_BROKER, "mqtt.client-id=orders",
+                        "mqtt.persistence.type=file", "mqtt.persistence.directory=" + directory)
+                .run(context -> assertThat(clientPersistence(context))
+                        .isInstanceOf(org.eclipse.paho.mqttv5.client.persist.MqttDefaultFilePersistence.class)
+                        .extracting("dataDir").isEqualTo(directory.toFile()));
+    }
+
+    @Test
+    void aClientPersistenceBeanIsUsedAsIs() {
+        org.eclipse.paho.mqttv5.client.MqttClientPersistence persistence =
+                new org.eclipse.paho.mqttv5.client.persist.MemoryPersistence();
+        runner.withPropertyValues(UNREACHABLE_BROKER, "mqtt.persistence.type=file")
+                .withBean(org.eclipse.paho.mqttv5.client.MqttClientPersistence.class, () -> persistence)
+                .run(context -> assertThat(clientPersistence(context)).isSameAs(persistence));
+    }
+
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void warnsWhenAPersistentSessionUsesARandomClientId(org.springframework.boot.test.system.CapturedOutput output) {
+        runner.withPropertyValues(UNREACHABLE_BROKER, "mqtt.clean-start=false")
+                .run(context -> assertThat(output).contains("mqtt.client-id is not set"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.extension.ExtendWith(org.springframework.boot.test.system.OutputCaptureExtension.class)
+    void staysQuietWithAStableClientIdOrACleanSession(org.springframework.boot.test.system.CapturedOutput output) {
+        runner.withPropertyValues(UNREACHABLE_BROKER, "mqtt.clean-start=false", "mqtt.client-id=orders")
+                .run(context -> assertThat(context).hasNotFailed());
+        runner.withPropertyValues(UNREACHABLE_BROKER)
+                .run(context -> assertThat(context).hasNotFailed());
+
+        assertThat(output).doesNotContain("mqtt.client-id is not set");
+    }
 }

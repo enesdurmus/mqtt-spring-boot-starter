@@ -305,14 +305,19 @@ MqttConnectionListener connectionLogger() {
 
 Every bean the starter declares is conditional; declaring your own replaces it.
 
+The starter declares no `Executor` or `TaskScheduler` beans of its own: its threads are internal,
+so Spring Boot's `applicationTaskExecutor` and `taskScheduler`, which back `@Async` and
+`@Scheduled`, stay in place.
+
 | Bean / interface | Replaces |
 |---|---|
 | `MqttConnectionOptionsCustomizer` | TLS socket factories, WebSocket headers, auth data — anything the properties do not expose |
 | `MessageConverter` named `mqttMessageConverter` | Payload conversion — start from `MqttMessageConverters.defaults()` to keep the built-in ones |
 | `HandlerMethodArgumentResolver` beans | Extra listener parameter types |
-| `MqttListenerContainerFactory` | Container creation and dispatch |
+| `MqttListenerContainerFactory` | Container creation and dispatch (default: `DefaultMqttListenerContainerFactory`) |
 | `MqttListenerErrorHandler` | Default error handling |
-| `TaskExecutor` named `mqttListenerTaskExecutor` | The listener thread pool |
+| `TaskExecutor` named `mqttListenerTaskExecutor` | The listener thread pool, sized by `mqtt.listener.*` by default |
+| `TaskScheduler` named `mqttTaskScheduler` | The thread that runs connect attempts |
 | `MqttListenerConfigurer` | Programmatic endpoint registration |
 
 TLS example:

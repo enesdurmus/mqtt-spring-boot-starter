@@ -61,5 +61,28 @@ class MqttInboundMessageFactoryTests {
 
         assertThat(message.getPayload()).isEmpty();
         assertThat(MqttMessageHeaderAccessor.wrap(message).getUserProperties()).isEmpty();
+        assertThat(MqttMessageHeaderAccessor.wrap(message).getUserPropertyList()).isEmpty();
+    }
+
+    @Test
+    void repeatedUserPropertiesKeepEveryValueInOrder() {
+        MqttProperties properties = new MqttProperties();
+        properties.setUserProperties(List.of(
+                new UserProperty("tag", "a"),
+                new UserProperty("tenant", "acme"),
+                new UserProperty("tag", "b")));
+        org.eclipse.paho.mqttv5.common.MqttMessage source = new org.eclipse.paho.mqttv5.common.MqttMessage();
+        source.setProperties(properties);
+
+        MqttMessageHeaderAccessor headers =
+                MqttMessageHeaderAccessor.wrap(MqttInboundMessageFactory.create("t", source));
+
+        assertThat(headers.getUserPropertyList()).containsExactly(
+                new MqttUserProperty("tag", "a"),
+                new MqttUserProperty("tenant", "acme"),
+                new MqttUserProperty("tag", "b"));
+        assertThat(headers.getUserProperties()).containsExactly(
+                java.util.Map.entry("tag", "a"),
+                java.util.Map.entry("tenant", "acme"));
     }
 }

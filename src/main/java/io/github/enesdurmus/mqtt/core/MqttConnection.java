@@ -6,8 +6,10 @@ import io.github.enesdurmus.mqtt.MqttSubscriptionException;
 
 import org.eclipse.paho.mqttv5.client.IMqttMessageListener;
 import org.eclipse.paho.mqttv5.client.IMqttToken;
+import org.eclipse.paho.mqttv5.client.MqttActionListener;
 import org.eclipse.paho.mqttv5.client.MqttAsyncClient;
 import org.eclipse.paho.mqttv5.client.MqttCallback;
+import org.eclipse.paho.mqttv5.client.MqttClientException;
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions;
 import org.eclipse.paho.mqttv5.client.MqttDisconnectResponse;
 import org.eclipse.paho.mqttv5.common.MqttException;
@@ -16,21 +18,32 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.Assert;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Owns a single Paho MQTT 5 client and its lifecycle. This is the only place where Paho types
  * are touched; everything above it works with {@code org.springframework.messaging} types.
  *
- * <p>Connecting happens on {@link #start()} rather than at bean creation, so an unreachable broker
- * does not prevent the application context from starting unless {@code mqtt.fail-fast} is set.
+ * <p>Connecting happens on {@link #start()} rather than at bean creation. With
+ * {@code mqtt.fail-fast} unset, {@code start()} returns immediately and the connection is
+ * established in the background, retried every {@code connect-retry-interval} until the broker
+ * is reachable; with it set, {@code start()} blocks until connected and fails if it cannot.
+ *
+ * <p>{@link MqttConnectionListener}s are notified in order on a dedicated thread, never on Paho's
+ * callback thread, so a listener may safely block on the connection — subscribe, publish and
+ * wait for the acknowledgement — which would deadlock inside a Paho callback.
  */
 public class MqttConnection implements SmartLifecycle, DisposableBean {
 
@@ -41,29 +54,75 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     private final MqttConnectionOptions options;
     private final MqttConnectionSettings settings;
     private final TaskScheduler scheduler;
+    private final Executor eventExecutor;
+    private final @Nullable ExecutorService ownedEventExecutor;
+    private final @Nullable ThreadPoolTaskScheduler ownedScheduler;
     private final CopyOnWriteArrayList<MqttConnectionListener> listeners = new CopyOnWriteArrayList<>();
+    private final AtomicLong connectionEpoch = new AtomicLong();
 
     private volatile @Nullable IMqttMessageListener messageListener;
+
+    private volatile @Nullable Boolean subscriptionIdentifiersAvailable;
 
     private final Object lifecycleMonitor = new Object();
     private volatile boolean running;
     private volatile boolean everConnected;
+    private @Nullable ScheduledFuture<?> pendingConnect;
+
+    public MqttConnection(String clientId,
+                          MqttAsyncClient client,
+                          MqttConnectionOptions options,
+                          MqttConnectionSettings settings) {
+        this(clientId, client, options, settings, null, null);
+    }
 
     public MqttConnection(String clientId,
                           MqttAsyncClient client,
                           MqttConnectionOptions options,
                           MqttConnectionSettings settings,
                           TaskScheduler scheduler) {
+        this(clientId, client, options, settings, scheduler, null);
+    }
+
+    public MqttConnection(String clientId,
+                          MqttAsyncClient client,
+                          MqttConnectionOptions options,
+                          MqttConnectionSettings settings,
+                          @Nullable TaskScheduler scheduler,
+                          @Nullable Executor eventExecutor) {
         Assert.hasText(clientId, "clientId must not be empty");
         Assert.notNull(client, "client must not be null");
         Assert.notNull(options, "options must not be null");
         Assert.notNull(settings, "settings must not be null");
-        Assert.notNull(scheduler, "scheduler must not be null");
         this.clientId = clientId;
         this.client = client;
         this.options = options;
         this.settings = settings;
-        this.scheduler = scheduler;
+        if (scheduler != null) {
+            this.scheduler = scheduler;
+            this.ownedScheduler = null;
+        } else {
+            ThreadPoolTaskScheduler owned = new ThreadPoolTaskScheduler();
+            owned.setPoolSize(1);
+            owned.setThreadNamePrefix("mqtt-connect-" + clientId + "-");
+            owned.setDaemon(true);
+            owned.setWaitForTasksToCompleteOnShutdown(false);
+            owned.initialize();
+            this.scheduler = owned;
+            this.ownedScheduler = owned;
+        }
+        if (eventExecutor != null) {
+            this.eventExecutor = eventExecutor;
+            this.ownedEventExecutor = null;
+        } else {
+            ExecutorService executor = Executors.newSingleThreadExecutor(task -> {
+                Thread thread = new Thread(task, "mqtt-events-" + clientId);
+                thread.setDaemon(true);
+                return thread;
+            });
+            this.eventExecutor = executor;
+            this.ownedEventExecutor = executor;
+        }
         this.client.setCallback(new CallbackAdapter());
     }
 
@@ -83,7 +142,15 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     }
 
     public boolean isConnected() {
-        return client.isConnected();
+        return client.isConnected() && subscriptionIdentifiersAvailable != null;
+    }
+
+    public boolean isSubscriptionIdentifiersAvailable() {
+        return options.useSubscriptionIdentifiers() && Boolean.TRUE.equals(subscriptionIdentifiersAvailable);
+    }
+
+    public long getConnectionEpoch() {
+        return connectionEpoch.get();
     }
 
     @Override
@@ -94,7 +161,11 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
             }
             running = true;
         }
-        connect(true);
+        if (settings.isFailFast()) {
+            connectOrFail();
+        } else {
+            scheduleConnect(Duration.ZERO);
+        }
     }
 
     @Override
@@ -104,6 +175,10 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
                 return;
             }
             running = false;
+            if (pendingConnect != null) {
+                pendingConnect.cancel(false);
+                pendingConnect = null;
+            }
         }
         try {
             if (client.isConnected()) {
@@ -114,6 +189,8 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         } catch (MqttException e) {
             log.warn("Graceful disconnect of MQTT client [{}] failed, forcing close: {}", clientId, e.getMessage());
             forceDisconnect();
+        } finally {
+            connectionEpoch.incrementAndGet();
         }
     }
 
@@ -135,10 +212,17 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         } catch (MqttException e) {
             log.warn("Failed to close MQTT client [{}]: {}", clientId, e.getMessage());
         }
+        if (ownedScheduler != null) {
+            ownedScheduler.shutdown();
+        }
+        if (ownedEventExecutor != null) {
+            ownedEventExecutor.shutdown();
+        }
     }
 
     /**
      * Sets the single listener every inbound message is handed to, replacing any previous one.
+     * It is called on Paho's callback thread and must not block on the connection.
      *
      * <p>Deliberately one listener for the whole connection rather than one per topic filter:
      * Paho keeps per-filter listeners in plain {@code HashMap}s that its callback thread iterates
@@ -151,9 +235,18 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     }
 
     public IMqttToken subscribe(MqttSubscription subscription) {
+        return subscribe(subscription, null);
+    }
+
+    public IMqttToken subscribe(MqttSubscription subscription, @Nullable Integer subscriptionIdentifier) {
         Assert.notNull(subscription, "subscription must not be null");
+        org.eclipse.paho.mqttv5.common.packet.MqttProperties properties = null;
+        if (subscriptionIdentifier != null) {
+            properties = new org.eclipse.paho.mqttv5.common.packet.MqttProperties();
+            properties.setSubscriptionIdentifier(subscriptionIdentifier);
+        }
         try {
-            IMqttToken token = client.subscribe(new MqttSubscription[]{subscription}, null, null, null);
+            IMqttToken token = client.subscribe(new MqttSubscription[]{subscription}, null, null, properties);
             token.waitForCompletion(settings.getActionTimeout().toMillis());
             verifyGranted(subscription, token);
             return token;
@@ -199,35 +292,69 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         }
     }
 
-    private void connect(boolean initial) {
+    private void connectOrFail() {
         try {
-            client.connect(options).waitForCompletion(settings.getConnectionTimeout().toMillis());
+            client.connect(options, null, connackListener).waitForCompletion(settings.getConnectionTimeout().toMillis());
         } catch (MqttException e) {
-            if (initial && settings.isFailFast()) {
-                throw new MqttConnectionException(
-                        "Failed to connect MQTT client [" + clientId + "] to " + settings.getUrl(), e);
+            synchronized (lifecycleMonitor) {
+                running = false;
             }
-            log.warn("MQTT client [{}] could not connect to {}: {}. Retrying in {}.",
-                    clientId, settings.getUrl(), e.getMessage(), settings.getConnectRetryInterval());
-            scheduleReconnect();
+            throw new MqttConnectionException(
+                    "Failed to connect MQTT client [" + clientId + "] to " + settings.getUrl(), e);
         }
     }
 
     /**
-     * Paho's own automatic reconnect only engages after a first successful connect, so the
-     * initial handshake is retried here.
+     * Schedules a connect attempt unless one is already pending, so there is never more than one
+     * retry chain however many failures are reported.
      */
-    private void scheduleReconnect() {
-        if (!running) {
+    private void scheduleConnect(Duration delay) {
+        synchronized (lifecycleMonitor) {
+            if (!running || pendingConnect != null) {
+                return;
+            }
+            pendingConnect = scheduler.schedule(this::attemptConnect, Instant.now().plus(delay));
+        }
+    }
+
+    private void attemptConnect() {
+        synchronized (lifecycleMonitor) {
+            pendingConnect = null;
+            if (!running) {
+                return;
+            }
+        }
+        if (client.isConnected()) {
             return;
         }
-        Duration interval = settings.getConnectRetryInterval();
-        scheduler.schedule(() -> {
-            if (running && !client.isConnected()) {
-                connect(false);
+        try {
+            client.connect(options, null, connackListener).waitForCompletion(settings.getConnectionTimeout().toMillis());
+        } catch (MqttException e) {
+            if (e.getReasonCode() == MqttClientException.REASON_CODE_CLIENT_CONNECTED) {
+                return;
             }
-        }, Instant.now().plus(interval));
+            log.warn("MQTT client [{}] could not connect to {}: {}. Retrying in {}.",
+                    clientId, settings.getUrl(), e.getMessage(), settings.getConnectRetryInterval());
+            scheduleConnect(settings.getConnectRetryInterval());
+        } catch (RuntimeException e) {
+            log.error("MQTT client [{}] failed to connect to {}. Retrying in {}.",
+                    clientId, settings.getUrl(), settings.getConnectRetryInterval(), e);
+            scheduleConnect(settings.getConnectRetryInterval());
+        }
     }
+
+    private final MqttActionListener connackListener = new MqttActionListener() {
+
+        @Override
+        public void onSuccess(IMqttToken token) {
+            org.eclipse.paho.mqttv5.common.packet.MqttProperties connack = token.getResponseProperties();
+            subscriptionIdentifiersAvailable = connack == null || connack.isSubscriptionIdentifiersAvailable();
+        }
+
+        @Override
+        public void onFailure(IMqttToken token, Throwable exception) {
+        }
+    };
 
     private void forceDisconnect() {
         try {
@@ -237,35 +364,41 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         }
     }
 
+    private void notifyListeners(String event, ListenerCall call) {
+        eventExecutor.execute(() -> {
+            for (MqttConnectionListener listener : listeners) {
+                try {
+                    call.invoke(listener);
+                } catch (Exception e) {
+                    log.error("Connection listener failed on {} for client [{}]", event, clientId, e);
+                }
+            }
+        });
+    }
+
+    @FunctionalInterface
+    private interface ListenerCall {
+        void invoke(MqttConnectionListener listener);
+    }
+
     private class CallbackAdapter implements MqttCallback {
 
         @Override
         public void connectComplete(boolean reconnect, String serverUri) {
             everConnected = true;
             log.info("MQTT client [{}] {} to [{}]", clientId, reconnect ? "reconnected" : "connected", serverUri);
-            for (MqttConnectionListener listener : listeners) {
-                try {
-                    listener.onConnected(reconnect);
-                } catch (Exception e) {
-                    log.error("Connection listener failed for client [{}]", clientId, e);
-                }
-            }
+            notifyListeners("connect", listener -> listener.onConnected(reconnect));
         }
 
         @Override
         public void disconnected(MqttDisconnectResponse response) {
+            connectionEpoch.incrementAndGet();
             Throwable cause = response.getException();
             log.warn("MQTT client [{}] disconnected: {}", clientId,
                     response.getReasonString() != null ? response.getReasonString() : String.valueOf(cause));
-            for (MqttConnectionListener listener : listeners) {
-                try {
-                    listener.onDisconnected(cause);
-                } catch (Exception e) {
-                    log.error("Connection listener failed for client [{}]", clientId, e);
-                }
-            }
-            if (running && !everConnected) {
-                scheduleReconnect();
+            notifyListeners("disconnect", listener -> listener.onDisconnected(cause));
+            if (!everConnected) {
+                scheduleConnect(settings.getConnectRetryInterval());
             }
         }
 

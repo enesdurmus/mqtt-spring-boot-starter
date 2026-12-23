@@ -3,6 +3,7 @@ package io.github.enesdurmus.mqtt;
 import io.github.enesdurmus.mqtt.annotation.MqttListener;
 import io.github.enesdurmus.mqtt.annotation.Topic;
 import io.github.enesdurmus.mqtt.core.MqttHeaders;
+import io.github.enesdurmus.mqtt.core.MqttUserProperty;
 import io.github.enesdurmus.mqtt.core.MqttMessageHeaderAccessor;
 import io.github.enesdurmus.mqtt.core.MqttOperations;
 import io.github.enesdurmus.mqtt.core.RetainHandling;
@@ -191,6 +192,17 @@ class MqttIntegrationIT {
     }
 
     @Test
+    void repeatedUserPropertiesSurviveTheRoundTrip() {
+        List<MqttUserProperty> sent = List.of(
+                new MqttUserProperty("tag", "a"),
+                new MqttUserProperty("tag", "b"));
+        mqtt.publish("meta/repeated", "x", 1, false, Map.of(MqttHeaders.USER_PROPERTY_LIST, sent));
+
+        await().atMost(10, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(listeners.userPropertyList).containsExactlyElementsOf(sent));
+    }
+
+    @Test
     void bindsEveryDocumentedParameterType() {
         mqtt.publish("binding/all", "payload-text", 1);
 
@@ -218,6 +230,25 @@ class MqttIntegrationIT {
 
         await().atMost(10, TimeUnit.SECONDS)
                 .untilAsserted(() -> assertThat(listeners.readings).extracting(Reading::sensor).contains("attic"));
+    }
+
+    @Test
+    void overlappingFiltersEachReceiveAMessageExactlyOnce() {
+        mqtt.publish("overlap/a", "once", 1);
+        mqtt.publish("overlap/barrier", "barrier", 1);
+
+        await().atMost(10, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(listeners.overlapWide).contains("barrier"));
+        assertThat(listeners.overlapWide).containsExactly("once", "barrier");
+        assertThat(listeners.overlapNarrow).containsExactly("once");
+    }
+
+    @Test
+    void sharedSubscriptionsReceiveMessagesPublishedOnThePlainTopic() {
+        mqtt.publish("jobs/42", "build", 1);
+
+        await().atMost(10, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(listeners.sharedGroup).containsExactly("jobs/42=build"));
     }
 
     @Test
@@ -262,14 +293,20 @@ class MqttIntegrationIT {
         final List<String> stoppable = new CopyOnWriteArrayList<>();
         final List<String> programmatic = new CopyOnWriteArrayList<>();
         final List<String> bindings = new CopyOnWriteArrayList<>();
+        final List<String> sharedGroup = new CopyOnWriteArrayList<>();
+        final List<String> overlapWide = new CopyOnWriteArrayList<>();
+        final List<String> overlapNarrow = new CopyOnWriteArrayList<>();
         final List<Exception> errors = new CopyOnWriteArrayList<>();
         final Map<String, String> userProperties = new ConcurrentHashMap<>();
+        final List<MqttUserProperty> userPropertyList = new CopyOnWriteArrayList<>();
 
         void clear() {
             List.of(readings, deviceEvents, sharedFirst, sharedSecond, texts, lateState,
-                    liveState, clearedState, retainFlags, stoppable, programmatic, bindings, errors)
+                    liveState, clearedState, retainFlags, stoppable, programmatic, bindings, sharedGroup,
+                    overlapWide, overlapNarrow, errors)
                     .forEach(List::clear);
             userProperties.clear();
+            userPropertyList.clear();
         }
 
         @MqttListener(topics = "${sensor.topic}", qos = 1)
@@ -336,6 +373,26 @@ class MqttIntegrationIT {
         @MqttListener(topics = "meta/props", qos = 1)
         void onUserProperties(@Header(MqttHeaders.USER_PROPERTIES) Map<String, String> properties) {
             userProperties.putAll(properties);
+        }
+
+        @MqttListener(topics = "meta/repeated", qos = 1)
+        void onRepeatedUserProperties(@Header(MqttHeaders.USER_PROPERTY_LIST) List<MqttUserProperty> properties) {
+            userPropertyList.addAll(properties);
+        }
+
+        @MqttListener(topics = "overlap/#", qos = 1)
+        void onOverlapWide(@Payload String payload) {
+            overlapWide.add(payload);
+        }
+
+        @MqttListener(topics = "overlap/a", qos = 1)
+        void onOverlapNarrow(@Payload String payload) {
+            overlapNarrow.add(payload);
+        }
+
+        @MqttListener(topics = "$share/workers/jobs/+", qos = 1)
+        void onSharedJob(@Topic String topic, @Payload String payload) {
+            sharedGroup.add(topic + "=" + payload);
         }
 
         @MqttListener(id = "stoppable", topics = "stoppable/topic", qos = 1)

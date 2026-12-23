@@ -1,5 +1,7 @@
 package io.github.enesdurmus.mqtt.core;
 
+import io.github.enesdurmus.mqtt.MqttSubscriptionException;
+
 import org.eclipse.paho.mqttv5.client.IMqttMessageListener;
 import org.eclipse.paho.mqttv5.common.MqttSubscription;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,11 +14,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class DefaultMqttSubscriptionManagerTests {
 
@@ -26,6 +32,7 @@ class DefaultMqttSubscriptionManagerTests {
     @BeforeEach
     void setUp() {
         connection = mock(MqttConnection.class);
+        when(connection.isConnected()).thenReturn(true);
         manager = DefaultMqttSubscriptionManager.create(connection);
     }
 
@@ -38,7 +45,7 @@ class DefaultMqttSubscriptionManagerTests {
 
     private List<MqttSubscription> subscriptions() {
         ArgumentCaptor<MqttSubscription> captor = ArgumentCaptor.forClass(MqttSubscription.class);
-        verify(connection, org.mockito.Mockito.atLeastOnce()).subscribe(captor.capture());
+        verify(connection, org.mockito.Mockito.atLeastOnce()).subscribe(captor.capture(), nullable(Integer.class));
         return captor.getAllValues();
     }
 
@@ -97,7 +104,7 @@ class DefaultMqttSubscriptionManagerTests {
         manager.subscribe("t", MqttSubscriptionOptions.of(1), message -> {
         });
 
-        verify(connection, times(1)).subscribe(any());
+        verify(connection, times(1)).subscribe(any(), nullable(Integer.class));
     }
 
     @Test
@@ -182,6 +189,7 @@ class DefaultMqttSubscriptionManagerTests {
         manager.subscribe("b", MqttSubscriptionOptions.of(2), message -> {
         });
 
+        when(connection.getConnectionEpoch()).thenReturn(1L);
         manager.onConnected(true);
 
         assertThat(subscriptions()).extracting(MqttSubscription::getTopic)
@@ -189,13 +197,104 @@ class DefaultMqttSubscriptionManagerTests {
     }
 
     @Test
-    void firstConnectDoesNotResubscribe() {
+    void aSubscriptionIsSentOnlyOncePerConnection() {
         manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
         });
 
         manager.onConnected(false);
 
-        verify(connection, times(1)).subscribe(any());
+        verify(connection, times(1)).subscribe(any(), nullable(Integer.class));
+    }
+
+    @Test
+    void subscribingWhileDisconnectedDefersToTheNextConnect() {
+        when(connection.isConnected()).thenReturn(false);
+
+        manager.subscribe("a", MqttSubscriptionOptions.of(1), message -> {
+        });
+        verify(connection, never()).subscribe(any(), nullable(Integer.class));
+
+        when(connection.isConnected()).thenReturn(true);
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        manager.onConnected(false);
+
+        assertThat(subscriptions()).extracting(MqttSubscription::getTopic, MqttSubscription::getQos)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("a", 1));
+    }
+
+    @Test
+    void aDisconnectedHandlerStillReceivesMessagesOnceSubscribed() throws Exception {
+        when(connection.isConnected()).thenReturn(false);
+        List<Message<?>> received = new ArrayList<>();
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, received::add);
+
+        when(connection.isConnected()).thenReturn(true);
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        manager.onConnected(false);
+        deliver("a", "x");
+
+        assertThat(received).hasSize(1);
+    }
+
+    @Test
+    void aSubscribeInterruptedByADisconnectIsAppliedOnReconnect() {
+        when(connection.subscribe(any(), nullable(Integer.class)))
+                .thenAnswer(invocation -> {
+                    when(connection.isConnected()).thenReturn(false);
+                    throw new MqttSubscriptionException("connection lost");
+                })
+                .thenReturn(null);
+
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+
+        when(connection.isConnected()).thenReturn(true);
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        manager.onConnected(true);
+
+        verify(connection, times(2)).subscribe(any(), nullable(Integer.class));
+    }
+
+    @Test
+    void aBrokerRejectionFailsTheSubscribeAndLeavesNothingBehind() throws Exception {
+        when(connection.subscribe(any(), nullable(Integer.class))).thenThrow(new MqttSubscriptionException("not authorized"));
+        List<Message<?>> received = new ArrayList<>();
+
+        assertThatThrownBy(() -> manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, received::add))
+                .isInstanceOf(MqttSubscriptionException.class);
+
+        deliver("a", "x");
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void cancellingAPendingSubscriptionDoesNotUnsubscribe() {
+        when(connection.isConnected()).thenReturn(false);
+        MqttSubscriptionManager.SubscriptionHandle handle =
+                manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+                });
+
+        when(connection.isConnected()).thenReturn(true);
+        handle.cancel();
+
+        verify(connection, never()).unsubscribe(any());
+    }
+
+    @Test
+    void aFailedRestoreDoesNotStopTheOtherFilters() {
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        manager.subscribe("b", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        when(connection.subscribe(any(), nullable(Integer.class)))
+                .thenThrow(new MqttSubscriptionException("timeout"))
+                .thenReturn(null);
+
+        manager.onConnected(true);
+
+        assertThat(subscriptions()).extracting(MqttSubscription::getTopic)
+                .containsExactly("a", "b", "a", "b");
     }
 
     @Test
@@ -207,5 +306,123 @@ class DefaultMqttSubscriptionManagerTests {
 
         assertThat(MqttMessageHeaderAccessor.wrap(received.get(0)).getReceivedTopic())
                 .isEqualTo("devices/thermostat-1/events");
+    }
+
+    @Test
+    void sharedSubscriptionsReceiveMessagesPublishedOnThePlainTopic() throws Exception {
+        List<Message<?>> received = new ArrayList<>();
+        manager.subscribe("$share/workers/jobs/+", MqttSubscriptionOptions.DEFAULTS, received::add);
+
+        deliver("jobs/42", "{}");
+        deliver("other/42", "{}");
+
+        assertThat(received).hasSize(1);
+        assertThat(subscriptions()).extracting(MqttSubscription::getTopic).containsExactly("$share/workers/jobs/+");
+    }
+
+    @Test
+    void noLocalIsRejectedOnSharedSubscriptions() {
+        MqttSubscriptionOptions noLocal = MqttSubscriptionOptions.builder().noLocal(true).build();
+
+        org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> manager.subscribe("$share/g/a", noLocal, message -> {
+                }))
+                .withMessageContaining("MQTT-3.8.3-4");
+        verify(connection, never()).subscribe(any(), nullable(Integer.class));
+    }
+
+    @Test
+    void invalidFiltersAreRejectedBeforeReachingTheBroker() {
+        org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> manager.subscribe("a/#/b", MqttSubscriptionOptions.DEFAULTS, message -> {
+                }));
+        verify(connection, never()).subscribe(any(), nullable(Integer.class));
+    }
+
+    private void deliver(String topic, String payload, Integer... subscriptionIdentifiers) throws Exception {
+        org.eclipse.paho.mqttv5.common.MqttMessage message =
+                new org.eclipse.paho.mqttv5.common.MqttMessage(payload.getBytes(StandardCharsets.UTF_8));
+        org.eclipse.paho.mqttv5.common.packet.MqttProperties properties =
+                new org.eclipse.paho.mqttv5.common.packet.MqttProperties();
+        properties.setSubscriptionIdentifiers(List.of(subscriptionIdentifiers));
+        message.setProperties(properties);
+        router().messageArrived(topic, message);
+    }
+
+    private List<Integer> identifiers() {
+        ArgumentCaptor<Integer> captor = ArgumentCaptor.forClass(Integer.class);
+        verify(connection, org.mockito.Mockito.atLeastOnce()).subscribe(any(), captor.capture());
+        return captor.getAllValues();
+    }
+
+    @Test
+    void withoutBrokerSupportNoIdentifierIsSent() {
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+
+        verify(connection).subscribe(any(), eq(null));
+    }
+
+    @Test
+    void eachFilterGetsAnIdentifierOfItsOwnThatSurvivesReconnects() {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        manager.subscribe("a/#", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        manager.subscribe("a/b", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        manager.subscribe("a/b", MqttSubscriptionOptions.of(1), message -> {
+        });
+
+        when(connection.getConnectionEpoch()).thenReturn(1L);
+        manager.onConnected(true);
+
+        List<Integer> sent = identifiers();
+        assertThat(sent).doesNotContainNull();
+        assertThat(sent.get(0)).isNotEqualTo(sent.get(1));
+        assertThat(sent.get(2)).as("options update keeps the identifier").isEqualTo(sent.get(1));
+        assertThat(sent.subList(3, 5)).containsExactlyInAnyOrder(sent.get(0), sent.get(1));
+    }
+
+    @Test
+    void overlappingFiltersReceiveOneCopyEachWhenTheBrokerSendsACopyPerSubscription() throws Exception {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        List<Message<?>> wide = new ArrayList<>();
+        List<Message<?>> narrow = new ArrayList<>();
+        manager.subscribe("a/#", MqttSubscriptionOptions.DEFAULTS, wide::add);
+        manager.subscribe("a/b", MqttSubscriptionOptions.DEFAULTS, narrow::add);
+        List<Integer> ids = identifiers();
+
+        deliver("a/b", "x", ids.get(0));
+        deliver("a/b", "x", ids.get(1));
+
+        assertThat(wide).hasSize(1);
+        assertThat(narrow).hasSize(1);
+    }
+
+    @Test
+    void oneCopyCarryingSeveralIdentifiersReachesEachOfThem() throws Exception {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        List<Message<?>> wide = new ArrayList<>();
+        List<Message<?>> narrow = new ArrayList<>();
+        manager.subscribe("a/#", MqttSubscriptionOptions.DEFAULTS, wide::add);
+        manager.subscribe("a/b", MqttSubscriptionOptions.DEFAULTS, narrow::add);
+        List<Integer> ids = identifiers();
+
+        deliver("a/b", "x", ids.get(0), ids.get(1));
+
+        assertThat(wide).hasSize(1);
+        assertThat(narrow).hasSize(1);
+    }
+
+    @Test
+    void anIdentifierLeftOverFromAnEarlierSessionCannotMisrouteAMessage() throws Exception {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        List<Message<?>> received = new ArrayList<>();
+        manager.subscribe("orders/#", MqttSubscriptionOptions.DEFAULTS, received::add);
+        int ordersIdentifier = identifiers().get(0);
+
+        deliver("invoices/1", "x", ordersIdentifier);
+
+        assertThat(received).isEmpty();
     }
 }

@@ -1,5 +1,6 @@
 package io.github.enesdurmus.mqtt.listener;
 
+import io.github.enesdurmus.mqtt.MqttListenerOverflowException;
 import io.github.enesdurmus.mqtt.core.MqttHeaders;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionManager;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionOptions;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.RejectedExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -148,5 +150,33 @@ class DefaultMqttListenerContainerTests {
             handlers.put(topicFilter, handler);
             return () -> handlers.remove(topicFilter);
         }
+    }
+
+    @Test
+    void aMessageTheExecutorRejectsIsReportedToTheErrorHandler() {
+        List<Message<?>> failedMessages = new ArrayList<>();
+        List<Exception> failures = new ArrayList<>();
+        DefaultMqttListenerContainer container = new DefaultMqttListenerContainer(
+                endpoint("sensors", List.of("t"), message -> {
+                }),
+                subscriptions,
+                task -> {
+                    throw new RejectedExecutionException("saturated");
+                },
+                (message, exception) -> {
+                    failedMessages.add(message);
+                    failures.add(exception);
+                });
+        container.start();
+
+        subscriptions.deliver("t", MessageBuilder.withPayload("payload").build());
+
+        assertThat(failures).singleElement()
+                .isInstanceOf(MqttListenerOverflowException.class)
+                .satisfies(failure -> assertThat(failure.getMessage()).contains("[sensors]"))
+                .extracting(Throwable::getCause).isInstanceOf(RejectedExecutionException.class);
+        assertThat(failedMessages).singleElement()
+                .satisfies(message -> assertThat(message.getHeaders().get(MqttHeaders.LISTENER_ID))
+                        .isEqualTo("sensors"));
     }
 }

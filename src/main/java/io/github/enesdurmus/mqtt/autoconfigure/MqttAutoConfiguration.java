@@ -11,7 +11,7 @@ import io.github.enesdurmus.mqtt.core.MqttMessageHeaderAccessor;
 import io.github.enesdurmus.mqtt.core.MqttOperations;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionManager;
 import io.github.enesdurmus.mqtt.core.MqttTemplate;
-import io.github.enesdurmus.mqtt.listener.DefaultMqttListenerContainer;
+import io.github.enesdurmus.mqtt.listener.DefaultMqttListenerContainerFactory;
 import io.github.enesdurmus.mqtt.listener.MqttListenerAnnotationBeanPostProcessor;
 import io.github.enesdurmus.mqtt.listener.MqttListenerContainerFactory;
 import io.github.enesdurmus.mqtt.listener.MqttListenerEndpointRegistry;
@@ -50,7 +50,6 @@ import org.springframework.messaging.handler.annotation.support.MessageHandlerMe
 import org.springframework.messaging.handler.invocation.HandlerMethodArgumentResolver;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.Validator;
 
@@ -79,7 +78,7 @@ public class MqttAutoConfiguration {
     @ConditionalOnMissingBean
     public MqttConnection mqttConnection(MqttProperties properties,
                                          ObjectProvider<MqttConnectionOptionsCustomizer> customizers,
-                                         @Qualifier(MqttBeanNames.TASK_SCHEDULER) TaskScheduler taskScheduler) {
+                                         @Qualifier(MqttBeanNames.TASK_SCHEDULER) ObjectProvider<TaskScheduler> taskScheduler) {
         List<String> errors = properties.validate();
         if (!errors.isEmpty()) {
             throw new IllegalStateException("Invalid MQTT configuration: " + String.join("; ", errors));
@@ -90,23 +89,11 @@ public class MqttAutoConfiguration {
         MqttConnectionSettings settings = buildSettings(properties);
         try {
             MqttAsyncClient client = new MqttAsyncClient(properties.getUrl(), clientId, new MemoryPersistence());
-            return new MqttConnection(clientId, client, options, settings, taskScheduler);
+            return new MqttConnection(clientId, client, options, settings, taskScheduler.getIfAvailable(), null);
         } catch (MqttException e) {
             throw new MqttConnectionException(
                     "Failed to create MQTT client [" + clientId + "] for " + properties.getUrl(), e);
         }
-    }
-
-    @Bean(name = MqttBeanNames.TASK_SCHEDULER)
-    @ConditionalOnMissingBean(name = MqttBeanNames.TASK_SCHEDULER)
-    @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
-    public TaskScheduler mqttTaskScheduler() {
-        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
-        scheduler.setPoolSize(1);
-        scheduler.setThreadNamePrefix("mqtt-reconnect-");
-        scheduler.setDaemon(true);
-        scheduler.setWaitForTasksToCompleteOnShutdown(false);
-        return scheduler;
     }
 
     /** Attaches every {@link MqttConnectionListener} bean, once all of them exist. */
@@ -134,9 +121,7 @@ public class MqttAutoConfiguration {
         return template;
     }
 
-    @Bean(name = MqttBeanNames.LISTENER_TASK_EXECUTOR, destroyMethod = "shutdown")
-    @ConditionalOnMissingBean(name = MqttBeanNames.LISTENER_TASK_EXECUTOR)
-    public TaskExecutor mqttListenerTaskExecutor(MqttProperties properties) {
+    private static ThreadPoolTaskExecutor listenerExecutor(MqttProperties properties) {
         MqttProperties.Listener listener = properties.getListener();
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(listener.getConcurrency());
@@ -145,9 +130,9 @@ public class MqttAutoConfiguration {
         executor.setThreadNamePrefix("mqtt-listener-");
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds((int) listener.getShutdownTimeout().toSeconds());
-        executor.setRejectedExecutionHandler((task, pool) -> log.error(
-                "MQTT listener pool saturated, dropping a message. "
-                        + "Raise mqtt.listener.concurrency or mqtt.listener.queue-capacity."));
+        if (listener.getOverflow() == MqttProperties.Listener.Overflow.BLOCK) {
+            executor.setRejectedExecutionHandler(new BlockingRejectedExecutionHandler());
+        }
         executor.initialize();
         return executor;
     }
@@ -169,12 +154,18 @@ public class MqttAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean
-    MqttListenerContainerFactory mqttListenerContainerFactory(
+    @ConditionalOnMissingBean(MqttListenerContainerFactory.class)
+    DefaultMqttListenerContainerFactory mqttListenerContainerFactory(
             MqttSubscriptionManager subscriptionManager,
-            @Qualifier(MqttBeanNames.LISTENER_TASK_EXECUTOR) TaskExecutor taskExecutor,
-            MqttListenerErrorHandler errorHandler) {
-        return endpoint -> new DefaultMqttListenerContainer(endpoint, subscriptionManager, taskExecutor, errorHandler);
+            @Qualifier(MqttBeanNames.LISTENER_TASK_EXECUTOR) ObjectProvider<TaskExecutor> customExecutor,
+            MqttListenerErrorHandler errorHandler,
+            MqttProperties properties) {
+        TaskExecutor custom = customExecutor.getIfAvailable();
+        if (custom != null) {
+            return new DefaultMqttListenerContainerFactory(subscriptionManager, custom, errorHandler);
+        }
+        return DefaultMqttListenerContainerFactory.withOwnedExecutor(
+                subscriptionManager, listenerExecutor(properties), errorHandler);
     }
 
     @Bean
@@ -287,6 +278,5 @@ public class MqttAutoConfiguration {
         }
         return "spring-mqtt-" + UUID.randomUUID().toString().substring(0, 8);
     }
-
 
 }

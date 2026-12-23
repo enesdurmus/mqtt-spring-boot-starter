@@ -1,8 +1,10 @@
 package io.github.enesdurmus.mqtt.listener;
 
+import io.github.enesdurmus.mqtt.MqttListenerOverflowException;
 import io.github.enesdurmus.mqtt.core.MqttHeaders;
 import io.github.enesdurmus.mqtt.core.MqttPhases;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionManager;
+import io.github.enesdurmus.mqtt.core.MqttTopicFilters;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,6 +16,7 @@ import org.springframework.util.Assert;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * Subscribes an endpoint's topics and dispatches every message to a {@link TaskExecutor}, so a
@@ -41,6 +44,16 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         Assert.notNull(subscriptionManager, "subscriptionManager must not be null");
         Assert.notNull(taskExecutor, "taskExecutor must not be null");
         Assert.notNull(defaultErrorHandler, "defaultErrorHandler must not be null");
+        for (String topic : endpoint.getTopics()) {
+            try {
+                MqttTopicFilters.validate(topic);
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("MQTT listener [" + endpoint.getId() + "]: " + e.getMessage(), e);
+            }
+            Assert.isTrue(!(endpoint.getSubscriptionOptions().isNoLocal() && MqttTopicFilters.isShared(topic)),
+                    () -> "MQTT listener [" + endpoint.getId() + "]: noLocal is not allowed on shared subscription ["
+                            + topic + "] (MQTT-3.8.3-4)");
+        }
         this.endpoint = endpoint;
         this.subscriptionManager = subscriptionManager;
         this.taskExecutor = taskExecutor;
@@ -109,13 +122,20 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         Message<?> tagged = MessageBuilder.fromMessage(message)
                 .setHeader(MqttHeaders.LISTENER_ID, endpoint.getId())
                 .build();
-        taskExecutor.execute(() -> {
-            try {
-                handler.handleMessage(tagged);
-            } catch (Exception e) {
-                handleError(tagged, e);
-            }
-        });
+        try {
+            taskExecutor.execute(() -> {
+                try {
+                    handler.handleMessage(tagged);
+                } catch (Exception e) {
+                    handleError(tagged, e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            handleError(tagged, new MqttListenerOverflowException(tagged,
+                    "Listener [" + endpoint.getId() + "] dropped a message: every listener thread is busy. "
+                            + "Raise mqtt.listener.concurrency or mqtt.listener.queue-capacity, "
+                            + "or set mqtt.listener.overflow=block", e));
+        }
     }
 
     private void handleError(Message<?> message, Exception exception) {

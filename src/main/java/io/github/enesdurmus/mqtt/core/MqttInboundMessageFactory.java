@@ -4,6 +4,7 @@ import org.eclipse.paho.mqttv5.common.packet.UserProperty;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,9 +29,12 @@ final class MqttInboundMessageFactory {
             setIfPresent(builder, MqttHeaders.RESPONSE_TOPIC, props.getResponseTopic());
             setIfPresent(builder, MqttHeaders.CORRELATION_DATA, props.getCorrelationData());
             setIfPresent(builder, MqttHeaders.MESSAGE_EXPIRY_INTERVAL, props.getMessageExpiryInterval());
-            builder.setHeader(MqttHeaders.USER_PROPERTIES, toMap(props.getUserProperties()));
+            List<MqttUserProperty> userProperties = toList(props.getUserProperties());
+            builder.setHeader(MqttHeaders.USER_PROPERTIES, toMap(userProperties));
+            builder.setHeader(MqttHeaders.USER_PROPERTY_LIST, userProperties);
         } else {
             builder.setHeader(MqttHeaders.USER_PROPERTIES, Map.of());
+            builder.setHeader(MqttHeaders.USER_PROPERTY_LIST, List.of());
         }
         return builder.build();
     }
@@ -41,14 +45,20 @@ final class MqttInboundMessageFactory {
         }
     }
 
-    private static Map<String, String> toMap(List<UserProperty> properties) {
+    private static List<MqttUserProperty> toList(List<UserProperty> properties) {
         if (properties == null || properties.isEmpty()) {
-            return Map.of();
+            return List.of();
         }
+        return properties.stream()
+                .map(property -> new MqttUserProperty(property.getKey(), property.getValue()))
+                .toList();
+    }
+
+    private static Map<String, String> toMap(List<MqttUserProperty> properties) {
         Map<String, String> map = new LinkedHashMap<>(properties.size());
-        for (UserProperty property : properties) {
-            map.put(property.getKey(), property.getValue());
+        for (MqttUserProperty property : properties) {
+            map.putIfAbsent(property.name(), property.value());
         }
-        return Map.copyOf(map);
+        return Collections.unmodifiableMap(map);
     }
 }

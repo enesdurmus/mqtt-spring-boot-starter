@@ -17,3 +17,21 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  # 2.x maintenance line (Spring Boot 3): minor and patch updates only.
+  - package-ecosystem: maven
+    directory: /
+    target-branch: 2.x
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: [ "version-update:semver-major" ]
+    groups:
+      spring-boot:
+        patterns:
+          - "org.springframework.boot:*"
+      maven-plugins:
+        patterns:
+          - "org.apache.maven.plugins:*"

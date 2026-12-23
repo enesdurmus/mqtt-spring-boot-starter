@@ -28,7 +28,15 @@ public void onReading(@Topic String topic, @Payload Reading reading) {
 implementation 'io.github.enesdurmus:mqtt-spring-boot-starter:2.0.0'
 ```
 
-Requires Java 17+, Spring Boot 3.x, and a broker that speaks **MQTT 5** (Mosquitto 2.x, HiveMQ,
+### Compatibility
+
+| Starter | Spring Boot | Java | Status |
+|---|---|---|---|
+| 3.0.x | 4.x | 17+ | In development on `main` |
+| 2.0.x | 3.x | 17+ | Maintained on the [`2.x`](https://github.com/enesdurmus/mqtt-spring-boot-starter/tree/2.x) branch — bug and security fixes only |
+| 1.x | — | — | End of life (MQTT 3.1.1) |
+
+Requires a broker that speaks **MQTT 5** (Mosquitto 2.x, HiveMQ,
 EMQX, VerneMQ, AWS IoT Core). Jackson is optional — add `jackson-databind` only if you publish or
 consume object payloads as JSON. GraalVM native images are supported out of the box.
 

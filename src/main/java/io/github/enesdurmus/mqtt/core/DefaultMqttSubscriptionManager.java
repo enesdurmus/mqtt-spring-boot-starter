@@ -57,14 +57,15 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
 
     /**
      * Hands a message to every filter it matches. A message may match more than one filter, and
-     * each of them gets it.
+     * each of them gets it. Shared subscriptions are matched on the filter after
+     * {@code $share/<group>/}, since the broker delivers them under the plain topic.
      */
     private void route(String topic, org.eclipse.paho.mqttv5.common.MqttMessage message) {
         boolean delivered = false;
-        for (Map.Entry<String, TopicSubscription> entry : subscriptions.entrySet()) {
-            if (MqttTopicValidator.isMatched(entry.getKey(), topic)) {
+        for (TopicSubscription subscription : subscriptions.values()) {
+            if (MqttTopicValidator.isMatched(subscription.matchingFilter, topic)) {
                 delivered = true;
-                entry.getValue().dispatch(topic, message);
+                subscription.dispatch(topic, message);
             }
         }
         if (!delivered) {
@@ -80,12 +81,18 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
      *
      * @throws MqttSubscriptionException if the client is connected and the broker rejects the
      *                                   subscription or does not acknowledge it in time
+     * @throws IllegalArgumentException  if {@code topicFilter} is not a valid topic filter, or is a
+     *                                   shared subscription with {@code noLocal}, which MQTT 5
+     *                                   forbids
      */
     @Override
     public SubscriptionHandle subscribe(String topicFilter, MqttSubscriptionOptions options, MessageHandler handler) {
         Assert.hasText(topicFilter, "topicFilter must not be empty");
         Assert.notNull(options, "options must not be null");
         Assert.notNull(handler, "handler must not be null");
+        MqttTopicFilters.validate(topicFilter);
+        Assert.isTrue(!(options.isNoLocal() && MqttTopicFilters.isShared(topicFilter)),
+                () -> "noLocal is not allowed on shared subscription [" + topicFilter + "] (MQTT-3.8.3-4)");
 
         Registration registration = new Registration(topicFilter, options, handler);
         synchronized (monitor) {
@@ -181,12 +188,14 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
         private static final long NEVER = -1;
 
         private final String topicFilter;
+        private final String matchingFilter;
         private final List<Registration> registrations = new CopyOnWriteArrayList<>();
         private @Nullable MqttSubscriptionOptions appliedOptions;
         private long appliedOn = NEVER;
 
         private TopicSubscription(String topicFilter) {
             this.topicFilter = topicFilter;
+            this.matchingFilter = MqttTopicFilters.matchingFilter(topicFilter);
         }
 
         private void add(Registration registration) {

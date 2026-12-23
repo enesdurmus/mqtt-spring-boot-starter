@@ -31,6 +31,11 @@ See [Migrating from 2.x](README.md#migrating-from-2x).
   made Spring Boot back off `applicationTaskExecutor` and `taskScheduler` and ran the
   application's `@Async` and `@Scheduled` work on MQTT threads (#15). Declaring a bean under
   either name still replaces the internal one.
+- Shared subscriptions (`$share/<group>/<filter>`) now reach their listeners. Messages arrive under
+  the plain topic and were matched against the whole `$share/...` string, so they were dropped
+  (#16).
+- Topic filters are validated when a listener is registered, including the shared subscription
+  syntax and the MQTT 5 ban on `noLocal` for shared subscriptions, instead of failing at the broker.
 - An unreachable broker no longer fails startup when `@MqttListener`s are present and
   `mqtt.fail-fast` is `false` (#14). Subscriptions made while disconnected are applied as soon as
   the client connects, including when the first connect only succeeds on a retry.

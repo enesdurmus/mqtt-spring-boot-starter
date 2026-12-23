@@ -305,4 +305,35 @@ class DefaultMqttSubscriptionManagerTests {
         assertThat(MqttMessageHeaderAccessor.wrap(received.get(0)).getReceivedTopic())
                 .isEqualTo("devices/thermostat-1/events");
     }
+
+    @Test
+    void sharedSubscriptionsReceiveMessagesPublishedOnThePlainTopic() throws Exception {
+        List<Message<?>> received = new ArrayList<>();
+        manager.subscribe("$share/workers/jobs/+", MqttSubscriptionOptions.DEFAULTS, received::add);
+
+        deliver("jobs/42", "{}");
+        deliver("other/42", "{}");
+
+        assertThat(received).hasSize(1);
+        assertThat(subscriptions()).extracting(MqttSubscription::getTopic).containsExactly("$share/workers/jobs/+");
+    }
+
+    @Test
+    void noLocalIsRejectedOnSharedSubscriptions() {
+        MqttSubscriptionOptions noLocal = MqttSubscriptionOptions.builder().noLocal(true).build();
+
+        org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> manager.subscribe("$share/g/a", noLocal, message -> {
+                }))
+                .withMessageContaining("MQTT-3.8.3-4");
+        verify(connection, never()).subscribe(any());
+    }
+
+    @Test
+    void invalidFiltersAreRejectedBeforeReachingTheBroker() {
+        org.assertj.core.api.Assertions.assertThatIllegalArgumentException()
+                .isThrownBy(() -> manager.subscribe("a/#/b", MqttSubscriptionOptions.DEFAULTS, message -> {
+                }));
+        verify(connection, never()).subscribe(any());
+    }
 }

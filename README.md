@@ -20,12 +20,12 @@ public void onReading(@Topic String topic, @Payload Reading reading) {
 <dependency>
     <groupId>io.github.enesdurmus</groupId>
     <artifactId>mqtt-spring-boot-starter</artifactId>
-    <version>2.0.2</version>
+    <version>2.0.3</version>
 </dependency>
 ```
 
 ```groovy
-implementation 'io.github.enesdurmus:mqtt-spring-boot-starter:2.0.2'
+implementation 'io.github.enesdurmus:mqtt-spring-boot-starter:2.0.3'
 ```
 
 Requires Java 17+, Spring Boot 3.x, and a broker that speaks **MQTT 5** (Mosquitto 2.x, HiveMQ,

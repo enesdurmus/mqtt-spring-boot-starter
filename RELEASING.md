@@ -28,7 +28,11 @@ uploading anything if the tag and the POM version disagree.
 
 ## If a release fails
 
-Re-run the failed run from the Actions tab. If the fix needs a code change, delete the tag locally
+First look at the deployment in the [Central Portal](https://central.sonatype.com/publishing/deployments).
+If it is still publishing, do not run the workflow again: wait for the version to appear on Central,
+then create the GitHub release by hand.
+
+If the deployment failed or was never uploaded, re-run the failed run from the Actions tab. If the fix needs a code change, delete the tag locally
 and remotely (`git tag -d v2.0.0 && git push --delete origin v2.0.0`), fix, and tag again — but
 only if nothing reached Central. Published versions are immutable there, so after a successful
 upload the fix is a new version.

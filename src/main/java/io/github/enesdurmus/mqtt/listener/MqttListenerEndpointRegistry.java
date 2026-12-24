@@ -110,7 +110,7 @@ public class MqttListenerEndpointRegistry implements SmartLifecycle, DisposableB
 
     @Override
     public int getPhase() {
-        return MqttPhases.SUBSCRIPTIONS;
+        return MqttPhases.LISTENERS;
     }
 
     @Override

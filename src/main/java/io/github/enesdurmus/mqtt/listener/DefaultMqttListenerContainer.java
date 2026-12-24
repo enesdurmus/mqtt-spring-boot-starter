@@ -115,7 +115,7 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
 
     @Override
     public int getPhase() {
-        return MqttPhases.SUBSCRIPTIONS;
+        return MqttPhases.LISTENERS;
     }
 
     private void dispatch(MessageHandler handler, Message<?> message) {

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
@@ -66,12 +67,12 @@ class MqttIntegrationIT {
     }
 
     @Container
+    @ServiceConnection
     static final HiveMQContainer BROKER =
             new HiveMQContainer(DockerImageName.parse("hivemq/hivemq-ce:2024.3"));
 
     @DynamicPropertySource
     static void brokerProperties(DynamicPropertyRegistry registry) {
-        registry.add("mqtt.url", () -> "tcp://" + BROKER.getHost() + ":" + BROKER.getMqttPort());
         registry.add("mqtt.client-id", () -> "integration-test");
         registry.add("mqtt.fail-fast", () -> true);
         registry.add("sensor.topic", () -> "sensors/temperature");

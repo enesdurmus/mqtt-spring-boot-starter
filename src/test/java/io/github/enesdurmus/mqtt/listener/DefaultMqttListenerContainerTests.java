@@ -217,6 +217,62 @@ class DefaultMqttListenerContainerTests {
         assertThat(events).containsExactly("acknowledged");
     }
 
+    private List<String> interceptorEvents(MessageHandler handler, MqttMessageInterceptor... interceptors) {
+        DefaultMqttListenerContainer container = new DefaultMqttListenerContainer(
+                endpoint("a", List.of("t"), handler), subscriptions, new SyncTaskExecutor(),
+                (message, exception) -> events.add("error"));
+        container.setInterceptors(List.of(interceptors));
+        container.start();
+        subscriptions.deliver("t", MessageBuilder.withPayload("payload").build(), () -> events.add("acknowledged"));
+        return events;
+    }
+
+    private final List<String> events = new ArrayList<>();
+
+    private MqttMessageInterceptor recording(String name) {
+        return new MqttMessageInterceptor() {
+
+            @Override
+            public Message<?> beforeHandle(Message<?> message) {
+                events.add("before " + name);
+                return MessageBuilder.fromMessage(message).setHeader("last", name).build();
+            }
+
+            @Override
+            public void afterHandle(Message<?> message, Exception exception) {
+                events.add("after " + name + (exception != null ? " " + exception.getMessage() : ""));
+            }
+        };
+    }
+
+    @Test
+    void interceptorsRunAroundTheListenerAndCanChangeTheMessage() {
+        assertThat(interceptorEvents(message -> events.add("handled " + message.getHeaders().get("last")),
+                recording("1"), recording("2")))
+                .containsExactly("before 1", "before 2", "handled 2", "after 2", "after 1", "acknowledged");
+    }
+
+    @Test
+    void interceptorsSeeTheFailureBeforeTheErrorHandler() {
+        assertThat(interceptorEvents(message -> {
+            throw new IllegalStateException("boom");
+        }, recording("1"))).containsExactly("before 1", "after 1 boom", "error", "acknowledged");
+    }
+
+    @Test
+    void anInterceptorCanSkipAMessage() {
+        MqttMessageInterceptor skipping = new MqttMessageInterceptor() {
+
+            @Override
+            public Message<?> beforeHandle(Message<?> message) {
+                return null;
+            }
+        };
+
+        assertThat(interceptorEvents(message -> events.add("handled"), recording("1"), skipping, recording("3")))
+                .containsExactly("before 1", "after 1", "acknowledged");
+    }
+
     @Test
     void aMessageTheExecutorRejectsIsReportedToTheErrorHandler() {
         List<Message<?>> failedMessages = new ArrayList<>();

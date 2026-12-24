@@ -1,0 +1,3 @@
+org.springframework.boot.autoconfigure.service.connection.ConnectionDetailsFactory=\
+io.github.enesdurmus.mqtt.testcontainers.HiveMqContainerConnectionDetailsFactory,\
+io.github.enesdurmus.mqtt.testcontainers.MosquittoContainerConnectionDetailsFactory

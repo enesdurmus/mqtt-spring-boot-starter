@@ -7,6 +7,7 @@ import org.eclipse.paho.mqttv5.common.util.MqttTopicValidator;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.util.Assert;
@@ -37,7 +38,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>The auto-configuration contributes one of these; declare an {@link MqttSubscriptionManager}
  * bean to replace it.
  */
-public final class DefaultMqttSubscriptionManager implements MqttSubscriptionManager, MqttConnectionListener {
+public final class DefaultMqttSubscriptionManager
+        implements MqttSubscriptionManager, MqttConnectionListener, SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(DefaultMqttSubscriptionManager.class);
 
@@ -47,6 +49,7 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
     private final Map<String, TopicSubscription> subscriptions = new ConcurrentHashMap<>();
     private final AtomicInteger nextIdentifier = new AtomicInteger();
     private final Object monitor = new Object();
+    private volatile boolean running;
 
     private DefaultMqttSubscriptionManager(MqttConnection connection) {
         this.connection = connection;
@@ -68,23 +71,51 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
     /**
      * Hands a message to every filter it matches. A message may match more than one filter, and
      * each of them gets it. Shared subscriptions are matched on the filter after
-     * {@code $share/<group>/}, since the broker delivers them under the plain topic.
+     * {@code $share/<group>/}, since the broker delivers them under the plain topic. A message
+     * queued in a persistent session can carry the identifier of a subscription made by an earlier
+     * run, so one that matches no current identifier is routed by its topic alone.
      */
     private void route(String topic, org.eclipse.paho.mqttv5.common.MqttMessage message) {
         org.eclipse.paho.mqttv5.common.packet.MqttProperties properties = message.getProperties();
         List<Integer> identifiers = properties != null && properties.getSubscriptionIdentifiers() != null
                 ? properties.getSubscriptionIdentifiers()
                 : List.of();
-        boolean delivered = false;
-        for (TopicSubscription subscription : subscriptions.values()) {
-            if (subscription.matches(topic, identifiers)) {
-                delivered = true;
-                subscription.dispatch(topic, message);
-            }
-        }
-        if (!delivered) {
+        List<TopicSubscription> matching = subscriptions.values().stream()
+                .filter(subscription -> subscription.matches(topic))
+                .toList();
+        List<TopicSubscription> identified = matching.stream()
+                .filter(subscription -> subscription.isIdentifiedBy(identifiers))
+                .toList();
+        if (matching.isEmpty()) {
             log.debug("Received a message on [{}] matching no subscription", topic);
         }
+        for (TopicSubscription subscription : identified.isEmpty() ? matching : identified) {
+            subscription.dispatch(topic, message);
+        }
+    }
+
+    /** Subscribes everything registered so far, if the client is already connected. */
+    @Override
+    public void start() {
+        synchronized (monitor) {
+            subscriptions.values().forEach(this::applyIfConnected);
+        }
+        running = true;
+    }
+
+    @Override
+    public void stop() {
+        running = false;
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running;
+    }
+
+    @Override
+    public int getPhase() {
+        return MqttPhases.SUBSCRIPTIONS;
     }
 
     @Override
@@ -203,10 +234,11 @@ public final class DefaultMqttSubscriptionManager implements MqttSubscriptionMan
             this.identifier = identifier;
         }
 
-        private boolean matches(String topic, List<Integer> identifiers) {
-            if (!MqttTopicValidator.isMatched(matchingFilter, topic)) {
-                return false;
-            }
+        private boolean matches(String topic) {
+            return MqttTopicValidator.isMatched(matchingFilter, topic);
+        }
+
+        private boolean isIdentifiedBy(List<Integer> identifiers) {
             Integer applied = appliedIdentifier;
             return applied == null || identifiers.contains(applied);
         }

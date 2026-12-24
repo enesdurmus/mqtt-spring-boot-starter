@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Restarting an application with a persistent session no longer loses the messages published in the
+  meantime. Shutdown used to unsubscribe from every topic, and queued messages could arrive before
+  the listeners were registered.
+
 ## [3.0.0-RC1] - 2026-12-24
 
 Targets Spring Boot 4. Spring Boot 3.x users stay on 2.0.x, maintained on the `2.x` branch.

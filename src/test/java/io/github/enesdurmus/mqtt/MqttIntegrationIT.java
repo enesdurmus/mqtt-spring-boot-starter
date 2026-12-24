@@ -25,6 +25,7 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.messaging.handler.annotation.SendTo;
 import org.springframework.stereotype.Component;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -33,6 +34,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -275,6 +277,22 @@ class MqttIntegrationIT {
                 .untilAsserted(() -> assertThat(listeners.programmatic).containsExactly("hello"));
     }
 
+    @Test
+    void sendAndReceiveReturnsWhatTheListenerReturns() {
+        Reading reply = mqtt.sendAndReceive("calibrate", new Reading("kitchen", 21.5),
+                Map.of(MqttHeaders.QOS, 1), Reading.class, Duration.ofSeconds(10));
+
+        assertThat(reply).isEqualTo(new Reading("kitchen", 22.5));
+    }
+
+    @Test
+    void sendToNamesTheTopicForMessagesWithoutAResponseTopic() {
+        mqtt.publish("calibrate", new Reading("attic", 1), 1);
+
+        await().atMost(10, TimeUnit.SECONDS)
+                .untilAsserted(() -> assertThat(listeners.calibrated).containsExactly(new Reading("attic", 2)));
+    }
+
     record Reading(String sensor, double value) {
     }
 
@@ -282,6 +300,7 @@ class MqttIntegrationIT {
     static class Listeners {
 
         final List<Reading> readings = new CopyOnWriteArrayList<>();
+        final List<Reading> calibrated = new CopyOnWriteArrayList<>();
         final List<String> deviceEvents = new CopyOnWriteArrayList<>();
         final List<String> sharedFirst = new CopyOnWriteArrayList<>();
         final List<String> sharedSecond = new CopyOnWriteArrayList<>();
@@ -301,7 +320,7 @@ class MqttIntegrationIT {
         final List<MqttUserProperty> userPropertyList = new CopyOnWriteArrayList<>();
 
         void clear() {
-            List.of(readings, deviceEvents, sharedFirst, sharedSecond, texts, lateState,
+            List.of(readings, calibrated, deviceEvents, sharedFirst, sharedSecond, texts, lateState,
                     liveState, clearedState, retainFlags, stoppable, programmatic, bindings, sharedGroup,
                     overlapWide, overlapNarrow, errors)
                     .forEach(List::clear);
@@ -312,6 +331,17 @@ class MqttIntegrationIT {
         @MqttListener(topics = "${sensor.topic}", qos = 1)
         void onReading(@Payload Reading reading) {
             readings.add(reading);
+        }
+
+        @MqttListener(topics = "calibrate", qos = 1)
+        @SendTo("calibrated")
+        Reading onCalibrate(@Payload Reading reading) {
+            return new Reading(reading.sensor(), reading.value() + 1);
+        }
+
+        @MqttListener(topics = "calibrated", qos = 1)
+        void onCalibrated(@Payload Reading reading) {
+            calibrated.add(reading);
         }
 
         @MqttListener(topics = "devices/+/events", qos = 1)

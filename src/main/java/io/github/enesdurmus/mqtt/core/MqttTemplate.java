@@ -3,11 +3,13 @@ package io.github.enesdurmus.mqtt.core;
 import io.github.enesdurmus.mqtt.MqttConversionException;
 
 import org.eclipse.paho.mqttv5.common.packet.UserProperty;
+import org.jspecify.annotations.Nullable;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.core.AbstractMessageSendingTemplate;
 import org.springframework.util.Assert;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -27,6 +29,7 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
 
     private final MqttConnection connection;
     private final boolean awaitDelivery;
+    private @Nullable ReplyExchange replyExchange;
 
     /**
      * Creates a template.
@@ -36,6 +39,19 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
     public MqttTemplate(MqttConnection connection, boolean awaitDelivery) {
         this.connection = connection;
         this.awaitDelivery = awaitDelivery;
+    }
+
+    /** Returns a template that differs from this one only in whether publishing waits for the broker. */
+    public MqttTemplate withAwaitDelivery(boolean awaitDelivery) {
+        MqttTemplate template = new MqttTemplate(connection, awaitDelivery);
+        template.setMessageConverter(getMessageConverter());
+        template.replyExchange = replyExchange;
+        return template;
+    }
+
+    /** Enables {@link #sendAndReceive}, with replies arriving on {@code replyTopic}. */
+    public void setReplyTopic(MqttSubscriptionManager subscriptionManager, String replyTopic) {
+        this.replyExchange = new ReplyExchange(subscriptionManager, replyTopic);
     }
 
     @Override
@@ -84,6 +100,33 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
         message.setQos(Qos.validate(qos));
         message.setRetained(true);
         connection.publish(topic, message, awaitDelivery);
+    }
+
+    @Override
+    public <T> T sendAndReceive(String topic, Object payload, Map<String, Object> headers,
+                                Class<T> replyType, Duration timeout) {
+        Assert.notNull(replyType, "replyType must not be null");
+        Assert.isTrue(timeout.toMillis() > 0, "timeout must be positive");
+        ReplyExchange exchange = replyExchange;
+        Assert.state(exchange != null, "No reply topic is set on this template");
+        Message<?> reply = exchange.exchange(correlationData -> {
+            Map<String, Object> request = new HashMap<>(headers);
+            request.put(MqttHeaders.RESPONSE_TOPIC, exchange.getReplyTopic());
+            request.put(MqttHeaders.CORRELATION_DATA, correlationData);
+            convertAndSend(topic, payload, request);
+        }, timeout);
+        return convertReply(reply, replyType);
+    }
+
+    private <T> T convertReply(Message<?> reply, Class<T> replyType) {
+        Object payload = reply.getPayload();
+        Object converted = replyType.isInstance(payload)
+                ? payload
+                : getMessageConverter().fromMessage(reply, replyType);
+        if (converted == null) {
+            throw new MqttConversionException("Cannot convert a reply to " + replyType.getName());
+        }
+        return replyType.cast(converted);
     }
 
     @Override

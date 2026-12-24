@@ -373,12 +373,23 @@ public class MqttProperties {
          */
         private boolean awaitDelivery = true;
 
+        /** Topic on which replies to sendAndReceive arrive. Defaults to mqtt-replies/&lt;client-id&gt;. */
+        private @Nullable String replyTopic;
+
         public boolean isAwaitDelivery() {
             return awaitDelivery;
         }
 
         public void setAwaitDelivery(boolean awaitDelivery) {
             this.awaitDelivery = awaitDelivery;
+        }
+
+        public @Nullable String getReplyTopic() {
+            return replyTopic;
+        }
+
+        public void setReplyTopic(@Nullable String replyTopic) {
+            this.replyTopic = replyTopic;
         }
     }
 

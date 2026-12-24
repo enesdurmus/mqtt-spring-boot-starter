@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - `concurrency` on `@MqttListener` and `SimpleMqttListenerEndpoint` gives a listener threads of its
   own, and `containerFactory` selects the container factory for a listener (#54).
+- `@SendTo` publishes a listener's return value to the response topic of the request, and
+  `MqttOperations.sendAndReceive` sends a request and waits for its reply (#53).
 
 ### Fixed
 

@@ -19,11 +19,15 @@ void onReading(@Topic String topic, @Payload Reading reading) {
 - `@MqttListener` methods with `@Payload`, `@Header`, `@Topic` and `@Valid` binding
 - `MqttTemplate` for publishing, with MQTT 5 properties (response topic, correlation data, user
   properties) as message headers
+- Request/reply with `@SendTo` and `sendAndReceive`
 - Acknowledgement after processing, on receipt or manually
 - Wildcard and shared subscriptions, and control over retained-message replay
 - Starts without a broker, reconnects and restores subscriptions on its own, and holds back
   deliveries when listeners fall behind
-- Actuator health indicator, GraalVM native image support and configuration metadata for the IDE
+- Micrometer observations with trace propagation, message interceptors and an Actuator health
+  indicator
+- Testcontainers `@ServiceConnection`, GraalVM native image support and configuration metadata for
+  the IDE
 
 ## Getting started
 
@@ -31,7 +35,7 @@ void onReading(@Topic String topic, @Payload Reading reading) {
 <dependency>
     <groupId>io.github.enesdurmus</groupId>
     <artifactId>mqtt-spring-boot-starter</artifactId>
-    <version>3.0.0</version>
+    <version>3.1.0</version>
 </dependency>
 ```
 
@@ -64,7 +68,7 @@ class Alerts {
 
 | Starter | Spring Boot | Java | Status |
 |---|---|---|---|
-| 3.0.x | 4.x | 17+ | Current |
+| 3.x | 4.x | 17+ | Current |
 | 2.0.x | 3.x | 17+ | Bug and security fixes on [`2.x`](https://github.com/enesdurmus/mqtt-spring-boot-starter/tree/2.x) |
 | 1.x | — | — | End of life |
 

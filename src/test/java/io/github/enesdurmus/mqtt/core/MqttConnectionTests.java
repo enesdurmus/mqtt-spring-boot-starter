@@ -210,6 +210,16 @@ class MqttConnectionTests {
     }
 
     @Test
+    void failFastIsConnectedOnceStartReturnsEvenIfPahoHasNotCalledBackYet() {
+        when(client.isConnected()).thenReturn(true);
+        MqttConnection failFast = connection(true, Runnable::run);
+
+        failFast.start();
+
+        assertThat(failFast.isConnected()).isTrue();
+    }
+
+    @Test
     void failFastConnectsOnStartAndThrowsWhenTheBrokerIsUnreachable() throws Exception {
         brokerUnreachable();
         MqttConnection failFast = connection(true, Runnable::run);

@@ -48,7 +48,7 @@ jobs:
         run: |
           prerelease=""
           case "$version" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "${GITHUB_REF_NAME}" $prerelease \
+          gh release create "${GITHUB_REF_NAME}" $prerelease --latest=false \
             --verify-tag \
             --title "${GITHUB_REF_NAME}" \
             --notes "Published to Maven Central as \`io.github.enesdurmus:mqtt-spring-boot-starter:${version}\`. See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_REF_NAME}/CHANGELOG.md)."

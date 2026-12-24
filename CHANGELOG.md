@@ -11,6 +11,11 @@ All notable changes to this project are documented here. The format follows
 - `concurrency` on `@MqttListener` and `SimpleMqttListenerEndpoint` gives a listener threads of its
   own, and `containerFactory` selects the container factory for a listener (#54).
 
+### Fixed
+
+- With `mqtt.fail-fast=true`, every subscription is active once the application has started. Messages
+  published right after startup could be missed.
+
 ## [3.0.0] - 2026-12-24
 
 The first release for Spring Boot 4. This section lists the changes since 3.0.0-RC1; coming from

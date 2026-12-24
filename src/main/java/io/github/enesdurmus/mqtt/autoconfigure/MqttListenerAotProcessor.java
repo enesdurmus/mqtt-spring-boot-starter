@@ -1,6 +1,7 @@
 package io.github.enesdurmus.mqtt.autoconfigure;
 
 import io.github.enesdurmus.mqtt.annotation.MqttListener;
+import org.springframework.aot.hint.BindingReflectionHintsRegistrar;
 import org.springframework.aot.hint.ExecutableMode;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.beans.factory.aot.BeanFactoryInitializationAotContribution;
@@ -8,9 +9,12 @@ import org.springframework.beans.factory.aot.BeanFactoryInitializationAotProcess
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.jspecify.annotations.Nullable;
+import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.messaging.handler.annotation.SendTo;
 import org.springframework.util.ReflectionUtils;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -33,8 +37,21 @@ class MqttListenerAotProcessor implements BeanFactoryInitializationAotProcessor 
                 hints.reflection()
                         .registerType(method.getDeclaringClass())
                         .registerMethod(method, ExecutableMode.INVOKE);
+                registerPayloadTypes(hints, method);
             }
         };
+    }
+
+    private static void registerPayloadTypes(RuntimeHints hints, Method method) {
+        BindingReflectionHintsRegistrar registrar = new BindingReflectionHintsRegistrar();
+        for (Parameter parameter : method.getParameters()) {
+            if (parameter.isAnnotationPresent(Payload.class)) {
+                registrar.registerReflectionHints(hints.reflection(), parameter.getParameterizedType());
+            }
+        }
+        if (AnnotatedElementUtils.hasAnnotation(method, SendTo.class)) {
+            registrar.registerReflectionHints(hints.reflection(), method.getGenericReturnType());
+        }
     }
 
     private Set<Method> findListenerMethods(ConfigurableListableBeanFactory beanFactory) {

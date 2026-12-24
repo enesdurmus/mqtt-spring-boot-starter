@@ -4,6 +4,7 @@ import io.github.enesdurmus.mqtt.MqttPublishException;
 
 import org.springframework.messaging.core.MessageSendingOperations;
 
+import java.time.Duration;
 import java.util.Map;
 
 /**
@@ -46,4 +47,25 @@ public interface MqttOperations extends MessageSendingOperations<String> {
 
     /** Removes the retained message for a topic at the given QoS. */
     void clearRetained(String topic, int qos);
+
+    /**
+     * Publishes a request at QoS 0 and waits for the reply.
+     *
+     * @throws io.github.enesdurmus.mqtt.MqttReplyException if no reply arrives within {@code timeout}
+     */
+    default <T> T sendAndReceive(String topic, Object payload, Class<T> replyType, Duration timeout) {
+        return sendAndReceive(topic, payload, Map.of(), replyType, timeout);
+    }
+
+    /**
+     * Publishes a request with additional {@link MqttHeaders} and waits for the reply. The request
+     * carries an MQTT 5 response topic and correlation data, which the responder has to use. Do not
+     * call this from a listener that can occupy every listener thread.
+     *
+     * @throws io.github.enesdurmus.mqtt.MqttReplyException if no reply arrives within {@code timeout}
+     */
+    default <T> T sendAndReceive(String topic, Object payload, Map<String, Object> headers,
+                                 Class<T> replyType, Duration timeout) {
+        throw new UnsupportedOperationException(getClass().getName() + " does not support request/reply");
+    }
 }

@@ -17,6 +17,9 @@ import java.lang.annotation.Target;
  * public void onReading(@Topic String topic, @Payload Reading reading) {
  * }
  * }</pre>
+ *
+ * <p>Add {@link org.springframework.messaging.handler.annotation.SendTo @SendTo} to publish the
+ * return value to the response topic of the received message, or to the given topic if it has none.
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)

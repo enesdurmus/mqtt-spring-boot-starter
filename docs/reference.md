@@ -15,6 +15,7 @@ Everything the starter does, in detail. For a quick start see the [README](../RE
   - [Controlling the replay on subscribe](#controlling-the-replay-on-subscribe)
   - [Telling retained apart from live](#telling-retained-apart-from-live)
 - [Publishing](#publishing)
+- [Request and reply](#request-and-reply)
 - [Programmatic listeners](#programmatic-listeners)
 - [Managing listeners at runtime](#managing-listeners-at-runtime)
 - [Error handling](#error-handling)
@@ -75,6 +76,7 @@ That is all that is required. Without `mqtt.url` the starter stays inactive.
 | `mqtt.listener.overflow` | `block` or `drop` a message when every thread is busy and the queue is full | `block` |
 | `mqtt.listener.ack-mode` | When QoS 1 messages are acknowledged: `after-processing`, `on-receipt` or `manual` | `after-processing` |
 | `mqtt.publisher.await-delivery` | Block publishes until the broker acknowledges | `true` |
+| `mqtt.publisher.reply-topic` | Topic on which replies to `sendAndReceive` arrive | `mqtt-replies/<client-id>` |
 | `mqtt.will.topic` | Last Will topic (empty disables the will) | - |
 | `mqtt.will.payload` / `mqtt.will.qos` / `mqtt.will.retained` | Last Will message | `""` / `0` / `false` |
 
@@ -240,6 +242,29 @@ class Notifier {
 ```
 
 Failures raise `MqttPublishException`.
+
+## Request and reply
+
+With `@SendTo`, a listener's return value is published to the response topic of the request, with
+its correlation data. A topic given to `@SendTo` is used for messages without a response topic:
+
+```java
+@MqttListener(topics = "prices/get", qos = 1)
+@SendTo
+public Price onPriceRequest(@Payload PriceRequest request) {
+    return prices.find(request);
+}
+```
+
+The requesting side waits for the reply, or gets an `MqttReplyException` after the timeout:
+
+```java
+Price price = mqtt.sendAndReceive("prices/get", request, Price.class, Duration.ofSeconds(5));
+```
+
+Replies arrive on `mqtt.publisher.reply-topic`, by default `mqtt-replies/<client-id>`. The responder
+needs permission to publish there. Replies are sent with the QoS of the request, without waiting for
+the broker to acknowledge them.
 
 ## Programmatic listeners
 

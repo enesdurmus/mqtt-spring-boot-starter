@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.messaging.handler.annotation.SendTo;
 
 import java.util.List;
 
@@ -87,6 +88,21 @@ class MqttListenerRegistrationTests {
             assertThat(registry.getListenerContainer("default")).isInstanceOf(DefaultMqttListenerContainer.class);
             assertThat(registry.getListenerContainer("custom")).isSameAs(CustomFactory.CONTAINER);
         });
+    }
+
+    @Test
+    void sendToNeedsAReturnValue() {
+        runner.withUserConfiguration(SendToWithoutResult.class).run(context ->
+                assertThat(context.getStartupFailure()).hasMessageContaining("@SendTo"));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class SendToWithoutResult {
+
+        @MqttListener(topics = "t")
+        @SendTo("replies")
+        void onMessage(@Payload String payload) {
+        }
     }
 
     @Test

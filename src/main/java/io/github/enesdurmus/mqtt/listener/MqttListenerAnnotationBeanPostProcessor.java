@@ -2,7 +2,9 @@ package io.github.enesdurmus.mqtt.listener;
 
 import io.github.enesdurmus.mqtt.annotation.MqttListener;
 import io.github.enesdurmus.mqtt.core.MqttBeanNames;
+import io.github.enesdurmus.mqtt.core.MqttOperations;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionOptions;
+import io.github.enesdurmus.mqtt.core.MqttTemplate;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,6 +20,7 @@ import org.springframework.beans.factory.config.ConfigurableBeanFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.jspecify.annotations.Nullable;
+import org.springframework.messaging.handler.annotation.SendTo;
 import org.springframework.messaging.handler.annotation.support.MessageHandlerMethodFactory;
 import org.springframework.util.Assert;
 import org.springframework.util.ReflectionUtils;
@@ -32,7 +35,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Future;
 
 /**
  * Discovers {@link MqttListener}-annotated methods and turns them into endpoints.
@@ -122,6 +127,7 @@ public class MqttListenerAnnotationBeanPostProcessor
                 resolveErrorHandler(annotation.errorHandler()),
                 resolveAckMode(annotation.ackMode(), listener.method()),
                 resolveConcurrency(annotation.concurrency(), listener.method()),
+                resolveReply(listener.method()),
                 () -> beanFactory.getBean(listener.beanName()),
                 listener.method(),
                 factory);
@@ -188,6 +194,24 @@ public class MqttListenerAnnotationBeanPostProcessor
         }
         Assert.state(concurrency > 0, () -> "@MqttListener concurrency on " + method + " must be at least 1");
         return concurrency;
+    }
+
+    @Nullable
+    private ListenerReply resolveReply(Method method) {
+        SendTo sendTo = AnnotatedElementUtils.findMergedAnnotation(method, SendTo.class);
+        if (sendTo == null) {
+            return null;
+        }
+        Class<?> returnType = method.getReturnType();
+        Assert.state(returnType != void.class && !Future.class.isAssignableFrom(returnType)
+                        && !CompletionStage.class.isAssignableFrom(returnType),
+                () -> "@SendTo on " + method + " needs a method that returns the reply itself");
+        Assert.state(sendTo.value().length <= 1, () -> "@SendTo on " + method + " accepts a single topic");
+        String topic = sendTo.value().length == 1 ? resolveExpression(sendTo.value()[0]) : null;
+
+        MqttOperations operations = beanFactory.getBean(MqttOperations.class);
+        return new ListenerReply(
+                operations instanceof MqttTemplate template ? template.withAwaitDelivery(false) : operations, topic);
     }
 
     @Nullable

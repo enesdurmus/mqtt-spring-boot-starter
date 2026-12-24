@@ -30,6 +30,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
     private final @Nullable MqttListenerErrorHandler errorHandler;
     private final @Nullable MqttAckMode ackMode;
     private final @Nullable Integer concurrency;
+    private final @Nullable ListenerReply reply;
     private final Supplier<Object> beanSupplier;
     private final Method method;
     private final MessageHandlerMethodFactory handlerMethodFactory;
@@ -41,6 +42,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
                                @Nullable MqttListenerErrorHandler errorHandler,
                                @Nullable MqttAckMode ackMode,
                                @Nullable Integer concurrency,
+                               @Nullable ListenerReply reply,
                                Supplier<Object> beanSupplier,
                                Method method,
                                MessageHandlerMethodFactory handlerMethodFactory) {
@@ -52,6 +54,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
         this.errorHandler = errorHandler;
         this.ackMode = ackMode;
         this.concurrency = concurrency;
+        this.reply = reply;
         this.beanSupplier = beanSupplier;
         this.method = method;
         this.handlerMethodFactory = handlerMethodFactory;
@@ -109,7 +112,10 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
 
     private void invoke(InvocableHandlerMethod handlerMethod, Message<?> message) {
         try {
-            handlerMethod.invoke(message);
+            Object result = handlerMethod.invoke(message);
+            if (reply != null) {
+                reply.send(message, result);
+            }
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {

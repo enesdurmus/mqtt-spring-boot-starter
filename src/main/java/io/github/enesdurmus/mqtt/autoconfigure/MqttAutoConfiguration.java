@@ -125,11 +125,20 @@ public class MqttAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public MqttOperations mqttTemplate(MqttConnection connection,
+                                       MqttSubscriptionManager subscriptionManager,
                                        MqttProperties properties,
                                        @Qualifier(MqttBeanNames.MESSAGE_CONVERTER) MessageConverter messageConverter) {
         MqttTemplate template = new MqttTemplate(connection, properties.getPublisher().isAwaitDelivery());
         template.setMessageConverter(messageConverter);
+        template.setReplyTopic(subscriptionManager, resolveReplyTopic(properties, connection.getClientId()));
         return template;
+    }
+
+    private static String resolveReplyTopic(MqttProperties properties, String clientId) {
+        String configured = properties.getPublisher().getReplyTopic();
+        return StringUtils.hasText(configured)
+                ? configured
+                : "mqtt-replies/" + clientId.replaceAll("[+#/]", "-");
     }
 
     private static ThreadPoolTaskExecutor listenerExecutor(MqttProperties properties) {

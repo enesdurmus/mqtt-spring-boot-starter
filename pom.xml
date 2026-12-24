@@ -449,6 +449,7 @@
                             </execution>
                         </executions>
                         <configuration>
+                            <legacyMode>true</legacyMode>
                             <doclint>all,-missing</doclint>
                             <quiet>true</quiet>
                         </configuration>

@@ -9,6 +9,8 @@ All notable changes to this project are documented here. The format follows
 Maintenance line for Spring Boot 3.x. Only bug and security fixes are backported here;
 new features land in 3.x (Spring Boot 4).
 
+## [2.0.2] - 2026-12-24
+
 ### Fixed
 
 - Closing the application while a connect attempt is in progress no longer leaves the client open
@@ -116,7 +118,8 @@ apart from the new MQTT 5 additions.
 
 Last MQTT 3.1.1 release. See the [release notes](https://github.com/enesdurmus/mqtt-spring-boot-starter/releases).
 
-[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.1...2.x
+[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.2...2.x
+[2.0.2]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v2.0.0
 [1.1.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v1.1.0

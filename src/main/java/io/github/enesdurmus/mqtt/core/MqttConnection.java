@@ -334,9 +334,20 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         }
     }
 
+    private void connectAndWait() throws MqttException {
+        IMqttToken token = client.connect(options, null, connackListener);
+        token.waitForCompletion(settings.getConnectionTimeout().toMillis());
+        recordConnack(token);
+    }
+
+    private void recordConnack(IMqttToken token) {
+        org.eclipse.paho.mqttv5.common.packet.MqttProperties connack = token.getResponseProperties();
+        subscriptionIdentifiersAvailable = connack == null || connack.isSubscriptionIdentifiersAvailable();
+    }
+
     private void connectOrFail() {
         try {
-            client.connect(options, null, connackListener).waitForCompletion(settings.getConnectionTimeout().toMillis());
+            connectAndWait();
         } catch (MqttException e) {
             synchronized (lifecycleMonitor) {
                 running = false;
@@ -387,7 +398,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
 
     private void connectOnce() {
         try {
-            client.connect(options, null, connackListener).waitForCompletion(settings.getConnectionTimeout().toMillis());
+            connectAndWait();
         } catch (MqttException e) {
             if (e.getReasonCode() == MqttClientException.REASON_CODE_CLIENT_CONNECTED) {
                 return;
@@ -406,8 +417,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
 
         @Override
         public void onSuccess(IMqttToken token) {
-            org.eclipse.paho.mqttv5.common.packet.MqttProperties connack = token.getResponseProperties();
-            subscriptionIdentifiersAvailable = connack == null || connack.isSubscriptionIdentifiersAvailable();
+            recordConnack(token);
         }
 
         @Override

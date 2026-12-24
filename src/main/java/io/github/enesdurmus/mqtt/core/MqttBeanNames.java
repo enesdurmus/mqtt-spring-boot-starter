@@ -12,11 +12,13 @@ public final class MqttBeanNames {
     /** The {@code MessageConverter} used for both inbound and outbound payload conversion. */
     public static final String MESSAGE_CONVERTER = "mqttMessageConverter";
 
+    /** The {@code TaskExecutor} that runs listeners. Only looked up, never contributed. */
     public static final String LISTENER_TASK_EXECUTOR = "mqttListenerTaskExecutor";
 
     /** The {@code MessageHandlerMethodFactory} that binds listener method arguments. */
     public static final String HANDLER_METHOD_FACTORY = "mqttHandlerMethodFactory";
 
+    /** The {@code TaskScheduler} for connect retries. Only looked up, never contributed. */
     public static final String TASK_SCHEDULER = "mqttTaskScheduler";
 
     private MqttBeanNames() {

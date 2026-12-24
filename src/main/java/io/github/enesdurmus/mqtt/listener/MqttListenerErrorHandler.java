@@ -15,5 +15,11 @@ import org.springframework.messaging.Message;
 @FunctionalInterface
 public interface MqttListenerErrorHandler {
 
+    /**
+     * Handles a failed message. The message counts as processed once this returns.
+     *
+     * @param exception what the listener threw, or an
+     *                  {@link io.github.enesdurmus.mqtt.MqttListenerOverflowException} for a dropped message
+     */
     void handleError(Message<?> message, Exception exception);
 }

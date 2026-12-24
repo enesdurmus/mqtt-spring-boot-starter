@@ -8,6 +8,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class MqttSubscriptionOptions {
 
+    /** QoS 0, with retained messages replayed on subscribe. */
     public static final MqttSubscriptionOptions DEFAULTS = builder().build();
 
     private final int qos;
@@ -22,18 +23,22 @@ public final class MqttSubscriptionOptions {
         this.noLocal = builder.noLocal;
     }
 
+    /** Creates default options with the given QoS. */
     public static MqttSubscriptionOptions of(int qos) {
         return builder().qos(qos).build();
     }
 
+    /** Starts from the defaults. */
     public static Builder builder() {
         return new Builder();
     }
 
+    /** Returns the maximum QoS the broker delivers with. */
     public int getQos() {
         return qos;
     }
 
+    /** Returns whether retained messages are replayed on subscribe. */
     public RetainHandling getRetainHandling() {
         return retainHandling;
     }
@@ -94,6 +99,7 @@ public final class MqttSubscriptionOptions {
                 + ", noLocal=" + noLocal + '}';
     }
 
+    /** Builds {@link MqttSubscriptionOptions}. */
     public static final class Builder {
 
         private int qos = 0;
@@ -104,26 +110,31 @@ public final class MqttSubscriptionOptions {
         private Builder() {
         }
 
+        /** Sets the maximum QoS: 0, 1 or 2. */
         public Builder qos(int qos) {
             this.qos = Qos.validate(qos);
             return this;
         }
 
+        /** Sets whether retained messages are replayed on subscribe. */
         public Builder retainHandling(RetainHandling retainHandling) {
             this.retainHandling = Objects.requireNonNull(retainHandling, "retainHandling must not be null");
             return this;
         }
 
+        /** Sets {@link MqttSubscriptionOptions#isRetainAsPublished()}. */
         public Builder retainAsPublished(boolean retainAsPublished) {
             this.retainAsPublished = retainAsPublished;
             return this;
         }
 
+        /** Sets {@link MqttSubscriptionOptions#isNoLocal()}. */
         public Builder noLocal(boolean noLocal) {
             this.noLocal = noLocal;
             return this;
         }
 
+        /** Creates the options. */
         public MqttSubscriptionOptions build() {
             return new MqttSubscriptionOptions(this);
         }

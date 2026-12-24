@@ -46,6 +46,7 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
         this.autoStartup = builder.autoStartup;
     }
 
+    /** Starts building an endpoint for one or more topic filters. */
     public static Builder builder(String... topics) {
         return new Builder().topics(topics);
     }
@@ -87,6 +88,7 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
         return messageHandler;
     }
 
+    /** Builds {@link SimpleMqttListenerEndpoint}s. */
     public static final class Builder {
 
         private @Nullable String id;
@@ -100,45 +102,54 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
         private Builder() {
         }
 
+        /** Sets the listener id. Defaults to a random one. */
         public Builder id(String id) {
             this.id = id;
             return this;
         }
 
+        /** Sets the topic filters. */
         public Builder topics(String... topics) {
             return topics(Arrays.asList(topics));
         }
 
+        /** Sets the topic filters. */
         public Builder topics(List<String> topics) {
             this.topics = topics;
             return this;
         }
 
+        /** Sets the subscription QoS: 0, 1 or 2. Defaults to 0. */
         public Builder qos(int qos) {
             options.qos(qos);
             return this;
         }
 
+        /** Sets whether retained messages are replayed on subscribe. */
         public Builder retainHandling(RetainHandling retainHandling) {
             options.retainHandling(retainHandling);
             return this;
         }
 
+        /** Sets whether the broker preserves the RETAIN flag on forwarded messages. */
         public Builder retainAsPublished(boolean retainAsPublished) {
             options.retainAsPublished(retainAsPublished);
             return this;
         }
 
+        /** Sets whether messages published by this client are left out. */
         public Builder noLocal(boolean noLocal) {
             options.noLocal(noLocal);
             return this;
         }
 
+        /** Sets the handler invoked for each message. Required. */
         public Builder messageHandler(MessageHandler messageHandler) {
             this.messageHandler = messageHandler;
             return this;
         }
 
+        /** Sets the error handler, in place of the application-wide one. */
         public Builder errorHandler(MqttListenerErrorHandler errorHandler) {
             this.errorHandler = errorHandler;
             return this;
@@ -153,11 +164,13 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
             return this;
         }
 
+        /** Sets whether the listener starts with the application. Defaults to {@code true}. */
         public Builder autoStartup(boolean autoStartup) {
             this.autoStartup = autoStartup;
             return this;
         }
 
+        /** Creates the endpoint. */
         public SimpleMqttListenerEndpoint build() {
             Assert.notEmpty(topics, "at least one topic is required");
             return new SimpleMqttListenerEndpoint(this);

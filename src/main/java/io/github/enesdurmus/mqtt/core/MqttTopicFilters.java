@@ -3,6 +3,7 @@ package io.github.enesdurmus.mqtt.core;
 import org.eclipse.paho.mqttv5.common.util.MqttTopicValidator;
 import org.springframework.util.Assert;
 
+/** Validates and inspects MQTT topic filters, including shared subscriptions. */
 public final class MqttTopicFilters {
 
     private static final String SHARE_PREFIX = "$share/";
@@ -10,10 +11,12 @@ public final class MqttTopicFilters {
     private MqttTopicFilters() {
     }
 
+    /** Whether the filter has the form {@code $share/<group>/<filter>}. */
     public static boolean isShared(String topicFilter) {
         return topicFilter.startsWith(SHARE_PREFIX);
     }
 
+    /** Returns the filter without its {@code $share/<group>/} prefix, as matched against topics. */
     public static String matchingFilter(String topicFilter) {
         validate(topicFilter);
         if (!isShared(topicFilter)) {
@@ -22,6 +25,11 @@ public final class MqttTopicFilters {
         return topicFilter.substring(topicFilter.indexOf('/', SHARE_PREFIX.length()) + 1);
     }
 
+    /**
+     * Checks a topic filter.
+     *
+     * @throws IllegalArgumentException if the filter is invalid
+     */
     public static void validate(String topicFilter) {
         Assert.hasText(topicFilter, "topicFilter must not be empty");
         String filter = topicFilter;

@@ -27,25 +27,30 @@ public class MqttListenerEndpointRegistrar implements InitializingBean {
         registerEndpoint(endpoint, null);
     }
 
+    /** Registers an endpoint. A {@code null} factory stands for the default one. */
     public void registerEndpoint(MqttListenerEndpoint endpoint, @Nullable MqttListenerContainerFactory factory) {
         Assert.notNull(endpoint, "endpoint must not be null");
         Assert.hasText(endpoint.getId(), "endpoint id must not be empty");
         registrations.add(new Registration(endpoint, factory));
     }
 
+    /** Sets the registry endpoints are flushed into. */
     public void setRegistry(MqttListenerEndpointRegistry registry) {
         this.registry = registry;
     }
 
+    /** Returns the registry endpoints are flushed into. */
     @Nullable
     public MqttListenerEndpointRegistry getRegistry() {
         return registry;
     }
 
+    /** Replaces the default container factory. */
     public void setContainerFactory(MqttListenerContainerFactory containerFactory) {
         this.containerFactory = containerFactory;
     }
 
+    /** Returns the default container factory. */
     @Nullable
     public MqttListenerContainerFactory getContainerFactory() {
         return containerFactory;
@@ -56,6 +61,7 @@ public class MqttListenerEndpointRegistrar implements InitializingBean {
         this.messageHandlerMethodFactory = messageHandlerMethodFactory;
     }
 
+    /** Returns the custom method factory, or {@code null} if none was set. */
     @Nullable
     public MessageHandlerMethodFactory getMessageHandlerMethodFactory() {
         return messageHandlerMethodFactory;

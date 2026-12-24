@@ -19,10 +19,13 @@ public interface MqttOperations extends MessageSendingOperations<String> {
     /** Publishes at QoS 0 without retaining. */
     void publish(String topic, Object payload);
 
+    /** Publishes without retaining. */
     void publish(String topic, Object payload, int qos);
 
+    /** Publishes a message. */
     void publish(String topic, Object payload, int qos, boolean retained);
 
+    /** Publishes a message with additional {@link MqttHeaders}. */
     void publish(String topic, Object payload, int qos, boolean retained, Map<String, Object> headers);
 
     /**
@@ -31,6 +34,7 @@ public interface MqttOperations extends MessageSendingOperations<String> {
      */
     void retain(String topic, Object payload);
 
+    /** Publishes a retained message at the given QoS. */
     void retain(String topic, Object payload, int qos);
 
     /**
@@ -40,5 +44,6 @@ public interface MqttOperations extends MessageSendingOperations<String> {
      */
     void clearRetained(String topic);
 
+    /** Removes the retained message for a topic at the given QoS. */
     void clearRetained(String topic, int qos);
 }

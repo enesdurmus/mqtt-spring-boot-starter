@@ -34,6 +34,7 @@ public interface MqttSubscriptionManager {
      */
     interface SubscriptionHandle {
 
+        /** Deregisters the handler. */
         void cancel();
     }
 }

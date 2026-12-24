@@ -36,6 +36,8 @@ public class MqttListenerEndpointRegistry implements SmartLifecycle, DisposableB
     private volatile boolean running;
 
     /**
+     * Creates a container for the endpoint and starts it if the registry is already running.
+     *
      * @throws IllegalStateException if another endpoint is already registered under the same id
      */
     public void registerEndpoint(MqttListenerEndpoint endpoint, MqttListenerContainerFactory factory) {
@@ -56,6 +58,7 @@ public class MqttListenerEndpointRegistry implements SmartLifecycle, DisposableB
         }
     }
 
+    /** Returns the container with the given id, or {@code null} if there is none. */
     @Nullable
     public MqttListenerContainer getListenerContainer(String id) {
         synchronized (monitor) {
@@ -63,16 +66,19 @@ public class MqttListenerEndpointRegistry implements SmartLifecycle, DisposableB
         }
     }
 
+    /** Returns the container with the given id, if there is one. */
     public Optional<MqttListenerContainer> findListenerContainer(String id) {
         return Optional.ofNullable(getListenerContainer(id));
     }
 
+    /** Returns the ids of all registered listeners. */
     public Set<String> getListenerContainerIds() {
         synchronized (monitor) {
             return Set.copyOf(containers.keySet());
         }
     }
 
+    /** Returns all registered containers. */
     public Collection<MqttListenerContainer> getListenerContainers() {
         synchronized (monitor) {
             return Collections.unmodifiableCollection(new LinkedHashMap<>(containers).values());

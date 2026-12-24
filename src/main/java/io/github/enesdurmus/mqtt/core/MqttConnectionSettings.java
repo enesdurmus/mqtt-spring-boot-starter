@@ -29,6 +29,7 @@ public final class MqttConnectionSettings {
         this.failFast = builder.failFast;
     }
 
+    /** Starts from the defaults for a broker URL. */
     public static Builder builder(String url) {
         return new Builder(url);
     }
@@ -73,6 +74,7 @@ public final class MqttConnectionSettings {
                 + ", failFast=" + failFast + '}';
     }
 
+    /** Builds {@link MqttConnectionSettings}. */
     public static final class Builder {
 
         private final String url;
@@ -87,31 +89,37 @@ public final class MqttConnectionSettings {
             this.url = requireText(url, "url");
         }
 
+        /** Sets {@link MqttConnectionSettings#getConnectionTimeout()}. */
         public Builder connectionTimeout(Duration connectionTimeout) {
             this.connectionTimeout = requirePositive(connectionTimeout, "connectionTimeout");
             return this;
         }
 
+        /** Sets {@link MqttConnectionSettings#getActionTimeout()}. */
         public Builder actionTimeout(Duration actionTimeout) {
             this.actionTimeout = requirePositive(actionTimeout, "actionTimeout");
             return this;
         }
 
+        /** Sets {@link MqttConnectionSettings#getDisconnectTimeout()}. */
         public Builder disconnectTimeout(Duration disconnectTimeout) {
             this.disconnectTimeout = requirePositive(disconnectTimeout, "disconnectTimeout");
             return this;
         }
 
+        /** Sets {@link MqttConnectionSettings#getConnectRetryInterval()}. */
         public Builder connectRetryInterval(Duration connectRetryInterval) {
             this.connectRetryInterval = requirePositive(connectRetryInterval, "connectRetryInterval");
             return this;
         }
 
+        /** Sets {@link MqttConnectionSettings#isFailFast()}. */
         public Builder failFast(boolean failFast) {
             this.failFast = failFast;
             return this;
         }
 
+        /** Creates the settings. */
         public MqttConnectionSettings build() {
             return new MqttConnectionSettings(this);
         }

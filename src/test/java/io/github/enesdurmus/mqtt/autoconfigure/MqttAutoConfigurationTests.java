@@ -9,6 +9,9 @@ import io.github.enesdurmus.mqtt.listener.MqttListenerEndpointRegistry;
 import io.github.enesdurmus.mqtt.listener.MqttListenerErrorHandler;
 
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions;
+import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.observation.tck.TestObservationRegistry;
+import io.micrometer.observation.tck.TestObservationRegistryAssert;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
@@ -38,6 +41,7 @@ import java.util.List;
 import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class MqttAutoConfigurationTests {
 
@@ -53,6 +57,29 @@ class MqttAutoConfigurationTests {
                 .doesNotHaveBean(MqttConnection.class)
                 .doesNotHaveBean(MqttOperations.class)
                 .doesNotHaveBean(MqttListenerEndpointRegistry.class));
+    }
+
+    @Test
+    void connectionDetailsReplaceTheConnectionProperties() {
+        MqttConnectionDetails details = () -> "tcp://localhost:2";
+        runner.withBean(MqttConnectionDetails.class, () -> details)
+                .run(context -> assertThat(context).hasNotFailed()
+                        .hasSingleBean(MqttConnectionDetails.class)
+                        .hasSingleBean(MqttConnection.class));
+    }
+
+    @Test
+    void observesOnlyWhenEnabled() {
+        TestObservationRegistry registry = TestObservationRegistry.create();
+        ApplicationContextRunner observed = runner.withPropertyValues(UNREACHABLE_BROKER)
+                .withBean(ObservationRegistry.class, () -> registry);
+
+        observed.run(context -> assertThatThrownBy(() -> context.getBean(MqttOperations.class).publish("t", "x")));
+        TestObservationRegistryAssert.assertThat(registry).doesNotHaveAnyObservation();
+
+        observed.withPropertyValues("mqtt.observation.enabled=true").run(context ->
+                assertThatThrownBy(() -> context.getBean(MqttOperations.class).publish("t", "x")));
+        TestObservationRegistryAssert.assertThat(registry).hasNumberOfObservationsWithNameEqualTo("mqtt.publish", 1);
     }
 
     @Test

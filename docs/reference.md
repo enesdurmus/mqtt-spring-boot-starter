@@ -21,11 +21,14 @@ Everything the starter does, in detail. For a quick start see the [README](../RE
 - [Error handling](#error-handling)
   - [Threads and container factories](#threads-and-container-factories)
   - [When listeners fall behind](#when-listeners-fall-behind)
+  - [Interceptors](#interceptors)
 - [Connection lifecycle](#connection-lifecycle)
   - [Persistent sessions](#persistent-sessions)
 - [Extension points](#extension-points)
 - [Actuator](#actuator)
   - [Kubernetes probes](#kubernetes-probes)
+- [Observability](#observability)
+- [Testing](#testing)
 - [Delivery guarantees](#delivery-guarantees)
 - [Migrating from 2.x](#migrating-from-2x)
 - [Migrating from 1.x](#migrating-from-1x)
@@ -77,6 +80,7 @@ That is all that is required. Without `mqtt.url` the starter stays inactive.
 | `mqtt.listener.ack-mode` | When QoS 1 messages are acknowledged: `after-processing`, `on-receipt` or `manual` | `after-processing` |
 | `mqtt.publisher.await-delivery` | Block publishes until the broker acknowledges | `true` |
 | `mqtt.publisher.reply-topic` | Topic on which replies to `sendAndReceive` arrive | `mqtt-replies/<client-id>` |
+| `mqtt.observation.enabled` | Record Micrometer observations | `false` |
 | `mqtt.will.topic` | Last Will topic (empty disables the will) | - |
 | `mqtt.will.payload` / `mqtt.will.qos` / `mqtt.will.retained` | Last Will message | `""` / `0` / `false` |
 
@@ -348,6 +352,29 @@ When every listener thread is busy and the queue (`mqtt.listener.*`) is full:
 - **`drop`:** the message is discarded and reported to the error handler as an
   `MqttListenerOverflowException`.
 
+### Interceptors
+
+`MqttMessageInterceptor` beans run around every listener, for example to fill the logging context:
+
+```java
+@Component
+class TenantInterceptor implements MqttMessageInterceptor {
+
+    @Override
+    public Message<?> beforeHandle(Message<?> message) {
+        MDC.put("tenant", MqttMessageHeaderAccessor.wrap(message).getUserProperties().get("tenant"));
+        return message;
+    }
+
+    @Override
+    public void afterHandle(Message<?> message, Exception exception) {
+        MDC.remove("tenant");
+    }
+}
+```
+
+Returning `null` from `beforeHandle` skips the message. `@Order` decides the order.
+
 ## Connection lifecycle
 
 The client connects when the application starts.
@@ -395,6 +422,7 @@ Declaring any of these beans replaces the starter's default:
 | Bean / interface | Replaces |
 |---|---|
 | `MqttConnectionOptionsCustomizer` | TLS socket factories, WebSocket headers, auth data — anything the properties do not expose |
+| `MqttConnectionDetails` | `mqtt.url`, `mqtt.username` and `mqtt.password` |
 | `MqttClientPersistence` | Storage for in-flight messages, in place of `mqtt.persistence.*` |
 | `MessageConverter` named `mqttMessageConverter` | Payload conversion — start from `MqttMessageConverters.defaults()` to keep the built-in ones |
 | `HandlerMethodArgumentResolver` beans | Extra listener parameter types |
@@ -435,6 +463,33 @@ management:
 ```
 
 Point the liveness probe at `/actuator/health/liveness`, not at `/actuator/health`.
+
+## Observability
+
+With `mqtt.observation.enabled: true` and an `ObservationRegistry` bean, which Actuator provides, the
+starter records two observations as metrics and spans:
+
+| Name | Around | Tags |
+|---|---|---|
+| `mqtt.publish` | Publishing a message | `mqtt.qos` |
+| `mqtt.listener` | Interceptors, listener and error handler | `mqtt.listener.id`, `mqtt.topic.filter`, `mqtt.qos` |
+
+Spans also carry the topic. The trace context travels in MQTT 5 user properties, so a listener's span
+continues the publisher's trace.
+
+## Testing
+
+`@ServiceConnection` connects the starter to a Testcontainers broker. It needs
+`spring-boot-testcontainers`, and `testcontainers-hivemq` for HiveMQ:
+
+```java
+@Container
+@ServiceConnection
+static HiveMQContainer broker = new HiveMQContainer("hivemq/hivemq-ce:2024.3");
+```
+
+A `GenericContainer` running the `eclipse-mosquitto` image works the same way. Start it with
+`mosquitto -c /mosquitto-no-auth.conf`, since Mosquitto otherwise accepts local connections only.
 
 ## Delivery guarantees
 

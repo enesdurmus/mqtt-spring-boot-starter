@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format follows
   own, and `containerFactory` selects the container factory for a listener (#54).
 - `@SendTo` publishes a listener's return value to the response topic of the request, and
   `MqttOperations.sendAndReceive` sends a request and waits for its reply (#53).
+- `mqtt.observation.enabled` records Micrometer observations for publishing and listeners, and
+  propagates the trace context through MQTT 5 user properties (#55).
+- `MqttMessageInterceptor` beans run around every listener (#55).
+- `@ServiceConnection` support for HiveMQ and Mosquitto containers, based on the new
+  `MqttConnectionDetails` (#55).
 
 ### Fixed
 

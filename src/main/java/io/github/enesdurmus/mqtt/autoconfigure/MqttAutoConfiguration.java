@@ -16,6 +16,7 @@ import io.github.enesdurmus.mqtt.listener.MqttListenerAnnotationBeanPostProcesso
 import io.github.enesdurmus.mqtt.listener.MqttListenerContainerFactory;
 import io.github.enesdurmus.mqtt.listener.MqttListenerEndpointRegistry;
 import io.github.enesdurmus.mqtt.listener.MqttListenerErrorHandler;
+import io.github.enesdurmus.mqtt.listener.MqttMessageInterceptor;
 import io.github.enesdurmus.mqtt.support.Jackson2MqttMessageConverterFactory;
 import io.github.enesdurmus.mqtt.support.JacksonMqttMessageConverterFactory;
 import io.github.enesdurmus.mqtt.support.MqttAcknowledgementArgumentResolver;
@@ -23,6 +24,7 @@ import io.github.enesdurmus.mqtt.support.MqttHeaderAccessorArgumentResolver;
 import io.github.enesdurmus.mqtt.support.MqttMessageConverters;
 import io.github.enesdurmus.mqtt.support.TopicMethodArgumentResolver;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.eclipse.paho.mqttv5.client.MqttAsyncClient;
 import org.eclipse.paho.mqttv5.client.MqttConnectionOptions;
 import org.eclipse.paho.mqttv5.client.MqttClientPersistence;
@@ -39,9 +41,9 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.ImportRuntimeHints;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Role;
@@ -53,7 +55,6 @@ import org.springframework.messaging.handler.annotation.support.MessageHandlerMe
 import org.springframework.messaging.handler.invocation.HandlerMethodArgumentResolver;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.Validator;
 
@@ -65,14 +66,14 @@ import java.util.UUID;
 /**
  * Auto-configuration for MQTT 5 publishing and annotation-driven listeners.
  *
- * <p>Backs off entirely unless {@code mqtt.url} is set. Every bean is conditional, so any part
+ * <p>Backs off entirely unless {@code mqtt.url} is set or an {@link MqttConnectionDetails} bean exists. Every bean is conditional, so any part
  * can be replaced by declaring a bean of the same type or name.
  */
 @AutoConfiguration(afterName = {
         "org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration",
         "org.springframework.boot.jackson2.autoconfigure.Jackson2AutoConfiguration"})
 @ConditionalOnClass(MqttAsyncClient.class)
-@ConditionalOnProperty(prefix = "mqtt", name = "url")
+@Conditional(OnBrokerCondition.class)
 @EnableConfigurationProperties(MqttProperties.class)
 @ImportRuntimeHints(MqttRuntimeHints.class)
 public class MqttAutoConfiguration {
@@ -83,8 +84,15 @@ public class MqttAutoConfiguration {
     private static final String JACKSON_2 = "com.fasterxml.jackson.databind.ObjectMapper";
 
     @Bean
+    @ConditionalOnMissingBean(MqttConnectionDetails.class)
+    PropertiesMqttConnectionDetails mqttConnectionDetails(MqttProperties properties) {
+        return new PropertiesMqttConnectionDetails(properties);
+    }
+
+    @Bean
     @ConditionalOnMissingBean
     public MqttConnection mqttConnection(MqttProperties properties,
+                                         MqttConnectionDetails details,
                                          ObjectProvider<MqttConnectionOptionsCustomizer> customizers,
                                          ObjectProvider<MqttClientPersistence> persistence,
                                          @Qualifier(MqttBeanNames.TASK_SCHEDULER) ObjectProvider<TaskScheduler> taskScheduler) {
@@ -95,15 +103,15 @@ public class MqttAutoConfiguration {
 
         String clientId = resolveClientId(properties);
         warnIfTheSessionCannotOutliveARestart(properties, clientId);
-        MqttConnectionOptions options = buildOptions(properties, customizers);
-        MqttConnectionSettings settings = buildSettings(properties);
+        MqttConnectionOptions options = buildOptions(properties, details, customizers);
+        MqttConnectionSettings settings = buildSettings(properties, details);
         try {
-            MqttAsyncClient client = new MqttAsyncClient(properties.getUrl(), clientId,
+            MqttAsyncClient client = new MqttAsyncClient(details.getUrl(), clientId,
                     persistence.getIfAvailable(() -> createPersistence(properties.getPersistence())));
             return new MqttConnection(clientId, client, options, settings, taskScheduler.getIfAvailable(), null);
         } catch (MqttException e) {
             throw new MqttConnectionException(
-                    "Failed to create MQTT client [" + clientId + "] for " + properties.getUrl(), e);
+                    "Failed to create MQTT client [" + clientId + "] for " + details.getUrl(), e);
         }
     }
 
@@ -127,9 +135,13 @@ public class MqttAutoConfiguration {
     public MqttOperations mqttTemplate(MqttConnection connection,
                                        MqttSubscriptionManager subscriptionManager,
                                        MqttProperties properties,
+                                       ObjectProvider<ObservationRegistry> observationRegistry,
                                        @Qualifier(MqttBeanNames.MESSAGE_CONVERTER) MessageConverter messageConverter) {
         MqttTemplate template = new MqttTemplate(connection, properties.getPublisher().isAwaitDelivery());
         template.setMessageConverter(messageConverter);
+        if (properties.getObservation().isEnabled()) {
+            observationRegistry.ifAvailable(template::setObservationRegistry);
+        }
         template.setReplyTopic(subscriptionManager, resolveReplyTopic(properties, connection.getClientId()));
         return template;
     }
@@ -183,12 +195,18 @@ public class MqttAutoConfiguration {
             MqttSubscriptionManager subscriptionManager,
             @Qualifier(MqttBeanNames.LISTENER_TASK_EXECUTOR) ObjectProvider<TaskExecutor> customExecutor,
             MqttListenerErrorHandler errorHandler,
+            ObjectProvider<MqttMessageInterceptor> interceptors,
+            ObjectProvider<ObservationRegistry> observationRegistry,
             MqttProperties properties) {
         TaskExecutor custom = customExecutor.getIfAvailable();
         DefaultMqttListenerContainerFactory factory = custom != null
                 ? new DefaultMqttListenerContainerFactory(subscriptionManager, custom, errorHandler)
                 : DefaultMqttListenerContainerFactory.withOwnedExecutor(
                         subscriptionManager, listenerExecutor(properties), errorHandler);
+        factory.setInterceptors(interceptors.orderedStream().toList());
+        if (properties.getObservation().isEnabled()) {
+            observationRegistry.ifAvailable(factory::setObservationRegistry);
+        }
         factory.setAckMode(properties.getListener().getAckMode());
         factory.setDedicatedExecutorCustomizer(executor -> configureExecutor(executor, properties.getListener()));
         return factory;
@@ -263,9 +281,10 @@ public class MqttAutoConfiguration {
     }
 
     private static MqttConnectionOptions buildOptions(MqttProperties props,
+                                                      MqttConnectionDetails details,
                                                       ObjectProvider<MqttConnectionOptionsCustomizer> customizers) {
         MqttConnectionOptions options = new MqttConnectionOptions();
-        options.setServerURIs(new String[]{props.getUrl()});
+        options.setServerURIs(new String[]{details.getUrl()});
         options.setCleanStart(props.isCleanStart());
         options.setKeepAliveInterval((int) props.getKeepAliveInterval().toSeconds());
         options.setConnectionTimeout((int) props.getConnectionTimeout().toSeconds());
@@ -283,11 +302,12 @@ public class MqttAutoConfiguration {
         if (props.getMaximumPacketSize() != null) {
             options.setMaximumPacketSize(props.getMaximumPacketSize());
         }
-        if (StringUtils.hasText(props.getUsername())) {
-            options.setUserName(props.getUsername());
+        if (StringUtils.hasText(details.getUsername())) {
+            options.setUserName(details.getUsername());
         }
-        if (props.getPassword() != null) {
-            options.setPassword(props.getPassword().getBytes(StandardCharsets.UTF_8));
+        String password = details.getPassword();
+        if (password != null) {
+            options.setPassword(password.getBytes(StandardCharsets.UTF_8));
         }
 
         MqttProperties.Will will = props.getWill();
@@ -304,10 +324,8 @@ public class MqttAutoConfiguration {
         return options;
     }
 
-    private static MqttConnectionSettings buildSettings(MqttProperties props) {
-        String url = props.getUrl();
-        Assert.state(StringUtils.hasText(url), "mqtt.url must be set");
-        return MqttConnectionSettings.builder(url)
+    private static MqttConnectionSettings buildSettings(MqttProperties props, MqttConnectionDetails details) {
+        return MqttConnectionSettings.builder(details.getUrl())
                 .connectionTimeout(props.getConnectionTimeout())
                 .actionTimeout(props.getActionTimeout())
                 .disconnectTimeout(props.getDisconnectTimeout())

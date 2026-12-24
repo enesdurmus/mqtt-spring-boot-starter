@@ -7,7 +7,12 @@ import io.github.enesdurmus.mqtt.core.MqttHeaders;
 import io.github.enesdurmus.mqtt.core.MqttPhases;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionManager;
 import io.github.enesdurmus.mqtt.core.MqttTopicFilters;
+import io.github.enesdurmus.mqtt.observation.MqttListenerContext;
+import io.github.enesdurmus.mqtt.observation.MqttObservations;
 
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.task.TaskExecutor;
@@ -16,9 +21,12 @@ import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.util.Assert;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Subscribes an endpoint's topics and dispatches every message to a {@link TaskExecutor}, so a
@@ -33,6 +41,8 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
     private final TaskExecutor taskExecutor;
     private final MqttListenerErrorHandler defaultErrorHandler;
     private final MqttAckMode ackMode;
+    private List<MqttMessageInterceptor> interceptors = List.of();
+    private ObservationRegistry observationRegistry = ObservationRegistry.NOOP;
 
     private final Object lifecycleMonitor = new Object();
     private final List<MqttSubscriptionManager.SubscriptionHandle> handles = new ArrayList<>();
@@ -76,6 +86,18 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         this.ackMode = endpointAckMode != null ? endpointAckMode : defaultAckMode;
     }
 
+    /** Sets the interceptors to run around the listener, in order. */
+    public void setInterceptors(List<MqttMessageInterceptor> interceptors) {
+        Assert.notNull(interceptors, "interceptors must not be null");
+        this.interceptors = List.copyOf(interceptors);
+    }
+
+    /** Records an observation for every processed message. Nothing is recorded by default. */
+    public void setObservationRegistry(ObservationRegistry observationRegistry) {
+        Assert.notNull(observationRegistry, "observationRegistry must not be null");
+        this.observationRegistry = observationRegistry;
+    }
+
     @Override
     public String getListenerId() {
         return endpoint.getId();
@@ -93,10 +115,10 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
                 return;
             }
             MessageHandler handler = endpoint.createMessageHandler();
-            AcknowledgingMessageHandler dispatching =
-                    (message, acknowledgement) -> dispatch(handler, message, acknowledgement);
             try {
                 for (String topic : endpoint.getTopics()) {
+                    AcknowledgingMessageHandler dispatching =
+                            (message, acknowledgement) -> dispatch(topic, handler, message, acknowledgement);
                     handles.add(subscriptionManager.subscribe(topic, endpoint.getSubscriptionOptions(), dispatching));
                 }
             } catch (RuntimeException e) {
@@ -135,7 +157,8 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         return MqttPhases.LISTENERS;
     }
 
-    private void dispatch(MessageHandler handler, Message<?> message, MqttAcknowledgement acknowledgement) {
+    private void dispatch(String topicFilter, MessageHandler handler, Message<?> message,
+                          MqttAcknowledgement acknowledgement) {
         MessageBuilder<?> builder = MessageBuilder.fromMessage(message)
                 .setHeader(MqttHeaders.LISTENER_ID, endpoint.getId());
         if (ackMode == MqttAckMode.MANUAL) {
@@ -143,7 +166,7 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         }
         Message<?> tagged = builder.build();
         try {
-            taskExecutor.execute(() -> process(handler, tagged, acknowledgement));
+            taskExecutor.execute(() -> observe(topicFilter, handler, tagged, acknowledgement));
             if (ackMode == MqttAckMode.ON_RECEIPT) {
                 acknowledgement.acknowledge();
             }
@@ -156,17 +179,64 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         }
     }
 
-    private void process(MessageHandler handler, Message<?> message, MqttAcknowledgement acknowledgement) {
-        boolean succeeded = false;
+    private void observe(String topicFilter, MessageHandler handler, Message<?> message,
+                         MqttAcknowledgement acknowledgement) {
+        if (observationRegistry.isNoop()) {
+            process(handler, message, acknowledgement, Observation.NOOP);
+            return;
+        }
+        Observation observation = MqttObservations.listener(observationRegistry,
+                new MqttListenerContext(endpoint.getId(), topicFilter, message)).start();
         try {
-            handler.handleMessage(message);
-            succeeded = true;
+            observation.scoped(() -> process(handler, message, acknowledgement, observation));
+        } finally {
+            observation.stop();
+        }
+    }
+
+    private void process(MessageHandler handler, Message<?> message, MqttAcknowledgement acknowledgement,
+                         Observation observation) {
+        boolean handled = false;
+        try {
+            handled = intercept(handler, message);
         } catch (Exception e) {
+            observation.error(e);
             handleError(message, e);
         } finally {
-            if (!succeeded || ackMode != MqttAckMode.MANUAL) {
+            if (!handled || ackMode != MqttAckMode.MANUAL) {
                 acknowledgement.acknowledge();
             }
+        }
+    }
+
+    private boolean intercept(MessageHandler handler, Message<?> message) {
+        Deque<Runnable> completions = new ArrayDeque<>();
+        AtomicReference<@Nullable Exception> failure = new AtomicReference<>();
+        Message<?> current = message;
+        try {
+            for (MqttMessageInterceptor interceptor : interceptors) {
+                Message<?> intercepted = interceptor.beforeHandle(current);
+                if (intercepted == null) {
+                    return false;
+                }
+                current = intercepted;
+                completions.push(() -> afterHandle(interceptor, intercepted, failure.get()));
+            }
+            handler.handleMessage(current);
+            return true;
+        } catch (RuntimeException e) {
+            failure.set(e);
+            throw e;
+        } finally {
+            completions.forEach(Runnable::run);
+        }
+    }
+
+    private void afterHandle(MqttMessageInterceptor interceptor, Message<?> message, @Nullable Exception exception) {
+        try {
+            interceptor.afterHandle(message, exception);
+        } catch (RuntimeException e) {
+            log.error("Interceptor [{}] for listener [{}] threw an exception", interceptor, endpoint.getId(), e);
         }
     }
 

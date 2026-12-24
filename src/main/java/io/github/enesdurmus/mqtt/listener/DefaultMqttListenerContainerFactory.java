@@ -2,6 +2,7 @@ package io.github.enesdurmus.mqtt.listener;
 
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionManager;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.core.task.TaskExecutor;
@@ -22,6 +23,8 @@ public class DefaultMqttListenerContainerFactory implements MqttListenerContaine
     private final @Nullable ExecutorConfigurationSupport ownedExecutor;
     private final List<ThreadPoolTaskExecutor> dedicatedExecutors = new CopyOnWriteArrayList<>();
     private MqttAckMode ackMode = MqttAckMode.AFTER_PROCESSING;
+    private List<MqttMessageInterceptor> interceptors = List.of();
+    private ObservationRegistry observationRegistry = ObservationRegistry.NOOP;
     private Consumer<ThreadPoolTaskExecutor> dedicatedExecutorCustomizer = executor -> {
     };
 
@@ -58,7 +61,11 @@ public class DefaultMqttListenerContainerFactory implements MqttListenerContaine
         TaskExecutor executor = concurrency != null
                 ? createDedicatedExecutor(endpoint.getId(), concurrency)
                 : taskExecutor;
-        return new DefaultMqttListenerContainer(endpoint, subscriptionManager, executor, errorHandler, ackMode);
+        DefaultMqttListenerContainer container =
+                new DefaultMqttListenerContainer(endpoint, subscriptionManager, executor, errorHandler, ackMode);
+        container.setInterceptors(interceptors);
+        container.setObservationRegistry(observationRegistry);
+        return container;
     }
 
     private TaskExecutor createDedicatedExecutor(String listenerId, int concurrency) {
@@ -79,6 +86,18 @@ public class DefaultMqttListenerContainerFactory implements MqttListenerContaine
     public void setDedicatedExecutorCustomizer(Consumer<ThreadPoolTaskExecutor> customizer) {
         Assert.notNull(customizer, "customizer must not be null");
         this.dedicatedExecutorCustomizer = customizer;
+    }
+
+    /** Sets the interceptors to run around every listener, in order. */
+    public void setInterceptors(List<MqttMessageInterceptor> interceptors) {
+        Assert.notNull(interceptors, "interceptors must not be null");
+        this.interceptors = List.copyOf(interceptors);
+    }
+
+    /** Records an observation for every processed message. Nothing is recorded by default. */
+    public void setObservationRegistry(ObservationRegistry observationRegistry) {
+        Assert.notNull(observationRegistry, "observationRegistry must not be null");
+        this.observationRegistry = observationRegistry;
     }
 
     /** Sets the mode for listeners that do not choose one. Defaults to after-processing. */

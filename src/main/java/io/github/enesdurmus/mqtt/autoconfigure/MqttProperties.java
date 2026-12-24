@@ -88,6 +88,7 @@ public class MqttProperties {
     private final Publisher publisher = new Publisher();
     private final Will will = new Will();
     private final Persistence persistence = new Persistence();
+    private final Observation observation = new Observation();
 
     @Nullable
     public String getUrl() {
@@ -246,6 +247,25 @@ public class MqttProperties {
 
     public Persistence getPersistence() {
         return persistence;
+    }
+
+    public Observation getObservation() {
+        return observation;
+    }
+
+    /** Micrometer Observation for publishing and listeners. */
+    public static class Observation {
+
+        /** Whether to record observations when an ObservationRegistry is present. */
+        private boolean enabled = false;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
+        }
     }
 
     public static class Persistence {

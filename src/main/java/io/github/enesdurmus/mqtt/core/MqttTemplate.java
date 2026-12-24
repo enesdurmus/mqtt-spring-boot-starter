@@ -1,7 +1,10 @@
 package io.github.enesdurmus.mqtt.core;
 
 import io.github.enesdurmus.mqtt.MqttConversionException;
+import io.github.enesdurmus.mqtt.observation.MqttObservations;
+import io.github.enesdurmus.mqtt.observation.MqttPublishContext;
 
+import io.micrometer.observation.ObservationRegistry;
 import org.eclipse.paho.mqttv5.common.packet.UserProperty;
 import org.jspecify.annotations.Nullable;
 import org.springframework.messaging.Message;
@@ -14,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Default {@link MqttOperations} implementation.
@@ -30,6 +34,7 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
     private final MqttConnection connection;
     private final boolean awaitDelivery;
     private @Nullable ReplyExchange replyExchange;
+    private ObservationRegistry observationRegistry = ObservationRegistry.NOOP;
 
     /**
      * Creates a template.
@@ -46,12 +51,19 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
         MqttTemplate template = new MqttTemplate(connection, awaitDelivery);
         template.setMessageConverter(getMessageConverter());
         template.replyExchange = replyExchange;
+        template.observationRegistry = observationRegistry;
         return template;
     }
 
     /** Enables {@link #sendAndReceive}, with replies arriving on {@code replyTopic}. */
     public void setReplyTopic(MqttSubscriptionManager subscriptionManager, String replyTopic) {
         this.replyExchange = new ReplyExchange(subscriptionManager, replyTopic);
+    }
+
+    /** Records an observation for every published message. Nothing is recorded by default. */
+    public void setObservationRegistry(ObservationRegistry observationRegistry) {
+        Assert.notNull(observationRegistry, "observationRegistry must not be null");
+        this.observationRegistry = observationRegistry;
     }
 
     @Override
@@ -99,7 +111,8 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
         message.setPayload(new byte[0]);
         message.setQos(Qos.validate(qos));
         message.setRetained(true);
-        connection.publish(topic, message, awaitDelivery);
+        message.setProperties(new org.eclipse.paho.mqttv5.common.packet.MqttProperties());
+        publish(topic, message, List.of());
     }
 
     @Override
@@ -132,7 +145,20 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
     @Override
     protected void doSend(String topic, Message<?> message) {
         Assert.hasText(topic, "topic must not be empty");
-        connection.publish(topic, toPahoMessage(message), awaitDelivery);
+        publish(topic, toPahoMessage(message), MqttMessageHeaderAccessor.wrap(message).getUserPropertyList());
+    }
+
+    private void publish(String topic, org.eclipse.paho.mqttv5.common.MqttMessage message,
+                         List<MqttUserProperty> userProperties) {
+        if (observationRegistry.isNoop()) {
+            connection.publish(topic, message, awaitDelivery);
+            return;
+        }
+        MqttPublishContext context = new MqttPublishContext(topic, message.getQos(), userProperties);
+        MqttObservations.publish(observationRegistry, context).observe(() -> {
+            message.getProperties().setUserProperties(toUserProperties(Objects.requireNonNull(context.getCarrier())));
+            connection.publish(topic, message, awaitDelivery);
+        });
     }
 
     private org.eclipse.paho.mqttv5.common.MqttMessage toPahoMessage(Message<?> message) {

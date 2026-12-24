@@ -4,7 +4,11 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.0.0] - 2026-12-24
+
+The first release for Spring Boot 4. This section lists the changes since 3.0.0-RC1; coming from
+2.x, read the RC1 section below too, and
+[Migrating from 2.x](docs/reference.md#migrating-from-2x).
 
 ### Added
 
@@ -22,7 +26,7 @@ All notable changes to this project are documented here. The format follows
 
 - Restarting an application with a persistent session no longer loses the messages published in the
   meantime. Shutdown used to unsubscribe from every topic, and queued messages could arrive before
-  the listeners were registered.
+  the listeners were registered (#70).
 
 ## [3.0.0-RC1] - 2026-12-24
 
@@ -176,7 +180,7 @@ apart from the new MQTT 5 additions.
 
 Last MQTT 3.1.1 release. See the [release notes](https://github.com/enesdurmus/mqtt-spring-boot-starter/releases).
 
-[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v3.0.0-RC1...HEAD
+[3.0.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v3.0.0-RC1...v3.0.0
 [3.0.0-RC1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v3.0.0-RC1
 [2.0.1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/releases/tag/v2.0.0

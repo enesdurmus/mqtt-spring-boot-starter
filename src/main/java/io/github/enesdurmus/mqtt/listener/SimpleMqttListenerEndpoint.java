@@ -34,6 +34,7 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
     private final MessageHandler messageHandler;
     private final @Nullable MqttListenerErrorHandler errorHandler;
     private final @Nullable MqttAckMode ackMode;
+    private final @Nullable Integer concurrency;
     private final boolean autoStartup;
 
     private SimpleMqttListenerEndpoint(Builder builder) {
@@ -43,6 +44,7 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
         this.messageHandler = Objects.requireNonNull(builder.messageHandler, "messageHandler is required");
         this.errorHandler = builder.errorHandler;
         this.ackMode = builder.ackMode;
+        this.concurrency = builder.concurrency;
         this.autoStartup = builder.autoStartup;
     }
 
@@ -84,6 +86,12 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
     }
 
     @Override
+    @Nullable
+    public Integer getConcurrency() {
+        return concurrency;
+    }
+
+    @Override
     public MessageHandler createMessageHandler() {
         return messageHandler;
     }
@@ -97,6 +105,7 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
         private @Nullable MessageHandler messageHandler;
         private @Nullable MqttListenerErrorHandler errorHandler;
         private @Nullable MqttAckMode ackMode;
+        private @Nullable Integer concurrency;
         private boolean autoStartup = true;
 
         private Builder() {
@@ -161,6 +170,13 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
          */
         public Builder ackMode(MqttAckMode ackMode) {
             this.ackMode = ackMode;
+            return this;
+        }
+
+        /** Reserves this many threads for the listener instead of sharing the default pool. */
+        public Builder concurrency(int concurrency) {
+            Assert.isTrue(concurrency > 0, "concurrency must be at least 1");
+            this.concurrency = concurrency;
             return this;
         }
 

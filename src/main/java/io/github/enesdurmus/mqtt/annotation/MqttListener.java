@@ -56,6 +56,18 @@ public @interface MqttListener {
     String errorHandler() default "";
 
     /**
+     * Bean name of the {@link io.github.enesdurmus.mqtt.listener.MqttListenerContainerFactory} that
+     * creates this listener's container; falls back to the default one.
+     */
+    String containerFactory() default "";
+
+    /**
+     * Number of threads reserved for this listener. By default it shares the
+     * {@code mqtt.listener.*} pool with the other listeners.
+     */
+    String concurrency() default "";
+
+    /**
      * When QoS 1 messages are acknowledged: {@code after-processing}, {@code on-receipt} or
      * {@code manual}. Defaults to {@code mqtt.listener.ack-mode}.
      *

@@ -18,6 +18,7 @@ Everything the starter does, in detail. For a quick start see the [README](../RE
 - [Programmatic listeners](#programmatic-listeners)
 - [Managing listeners at runtime](#managing-listeners-at-runtime)
 - [Error handling](#error-handling)
+  - [Threads and container factories](#threads-and-container-factories)
   - [When listeners fall behind](#when-listeners-fall-behind)
 - [Connection lifecycle](#connection-lifecycle)
   - [Persistent sessions](#persistent-sessions)
@@ -112,8 +113,8 @@ keys, as a `List<MqttUserProperty>` (`MqttHeaders.USER_PROPERTY_LIST`).
 
 ### Topic placeholders
 
-`${...}` property placeholders and `#{...}` SpEL expressions are resolved in `topics`, `id` and
-`autoStartup`. A single entry may list several comma-separated filters.
+`${...}` property placeholders and `#{...}` SpEL expressions are resolved in every text attribute of
+`@MqttListener`. A single entry may list several comma-separated filters.
 
 ```java
 @MqttListener(topics = "${app.sensor-topic}", id = "sensor-listener")
@@ -289,6 +290,27 @@ MqttListenerErrorHandler mqttListenerErrorHandler() {   // application-wide defa
 
 @MqttListener(topics = "critical/#", errorHandler = "criticalErrorHandler")
 public void onCritical(@Payload CriticalEvent event) {
+}
+```
+
+### Threads and container factories
+
+Listeners share the `mqtt.listener.*` thread pool. `concurrency` gives a listener threads of its own,
+so a slow one cannot hold up the others:
+
+```java
+@MqttListener(topics = "reports/#", concurrency = "2")
+public void onReport(@Payload Report report) {
+}
+```
+
+`containerFactory` names the `MqttListenerContainerFactory` bean to use for a listener. Declare an
+additional factory with `defaultCandidate = false` to keep the starter's as the default:
+
+```java
+@Bean(defaultCandidate = false)
+MqttListenerContainerFactory auditedFactory(MqttSubscriptionManager subscriptions) {
+    return new DefaultMqttListenerContainerFactory(subscriptions, auditExecutor(), auditErrorHandler());
 }
 ```
 

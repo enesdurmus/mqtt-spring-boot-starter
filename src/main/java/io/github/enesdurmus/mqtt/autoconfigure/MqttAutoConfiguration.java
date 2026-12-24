@@ -135,17 +135,21 @@ public class MqttAutoConfiguration {
     private static ThreadPoolTaskExecutor listenerExecutor(MqttProperties properties) {
         MqttProperties.Listener listener = properties.getListener();
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        configureExecutor(executor, listener);
         executor.setCorePoolSize(listener.getConcurrency());
         executor.setMaxPoolSize(listener.getMaxConcurrency());
-        executor.setQueueCapacity(listener.getQueueCapacity());
         executor.setThreadNamePrefix("mqtt-listener-");
+        executor.initialize();
+        return executor;
+    }
+
+    private static void configureExecutor(ThreadPoolTaskExecutor executor, MqttProperties.Listener listener) {
+        executor.setQueueCapacity(listener.getQueueCapacity());
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds((int) listener.getShutdownTimeout().toSeconds());
         if (listener.getOverflow() == MqttProperties.Listener.Overflow.BLOCK) {
             executor.setRejectedExecutionHandler(new BlockingRejectedExecutionHandler());
         }
-        executor.initialize();
-        return executor;
     }
 
     @Bean
@@ -177,6 +181,7 @@ public class MqttAutoConfiguration {
                 : DefaultMqttListenerContainerFactory.withOwnedExecutor(
                         subscriptionManager, listenerExecutor(properties), errorHandler);
         factory.setAckMode(properties.getListener().getAckMode());
+        factory.setDedicatedExecutorCustomizer(executor -> configureExecutor(executor, properties.getListener()));
         return factory;
     }
 

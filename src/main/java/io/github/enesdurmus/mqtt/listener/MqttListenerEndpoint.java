@@ -38,6 +38,12 @@ public interface MqttListenerEndpoint {
         return null;
     }
 
+    /** Number of threads reserved for this endpoint, or {@code null} to share the factory's executor. */
+    @Nullable
+    default Integer getConcurrency() {
+        return null;
+    }
+
     /** Creates the handler invoked for each message. Called once, when the container starts. */
     MessageHandler createMessageHandler();
 }

@@ -80,6 +80,53 @@ class MqttListenerRegistrationTests {
     }
 
     @Test
+    void aListenerCanChooseItsContainerFactoryNextToTheDefaultOne() {
+        runner.withUserConfiguration(CustomFactory.class).run(context -> {
+            assertThat(context).hasNotFailed().hasBean("mqttListenerContainerFactory");
+            MqttListenerEndpointRegistry registry = context.getBean(MqttListenerEndpointRegistry.class);
+            assertThat(registry.getListenerContainer("default")).isInstanceOf(DefaultMqttListenerContainer.class);
+            assertThat(registry.getListenerContainer("custom")).isSameAs(CustomFactory.CONTAINER);
+        });
+    }
+
+    @Test
+    void rejectsAConcurrencyThatIsNotAPositiveNumber() {
+        for (String concurrency : List.of("0", "many")) {
+            runner.withUserConfiguration(ConcurrentListener.class).withPropertyValues("app.concurrency=" + concurrency)
+                    .run(context -> assertThat(context.getStartupFailure()).hasMessageContaining("concurrency"));
+        }
+        runner.withUserConfiguration(ConcurrentListener.class).withPropertyValues("app.concurrency=4")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ConcurrentListener {
+
+        @MqttListener(topics = "t", concurrency = "${app.concurrency}")
+        void onMessage(@Payload String payload) {
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class CustomFactory {
+
+        static final MqttListenerContainer CONTAINER = org.mockito.Mockito.mock(MqttListenerContainer.class);
+
+        @Bean(defaultCandidate = false)
+        MqttListenerContainerFactory customFactory() {
+            return endpoint -> CONTAINER;
+        }
+
+        @MqttListener(id = "default", topics = "t")
+        void onDefault(@Payload String payload) {
+        }
+
+        @MqttListener(id = "custom", topics = "t", containerFactory = "customFactory")
+        void onCustom(@Payload String payload) {
+        }
+    }
+
+    @Test
     void failsFastOnDuplicateListenerIds() {
         runner.withUserConfiguration(DuplicateIds.class).run(context -> {
             assertThat(context).hasFailed();

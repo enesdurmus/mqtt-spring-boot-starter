@@ -29,6 +29,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
     private final boolean autoStartup;
     private final @Nullable MqttListenerErrorHandler errorHandler;
     private final @Nullable MqttAckMode ackMode;
+    private final @Nullable Integer concurrency;
     private final Supplier<Object> beanSupplier;
     private final Method method;
     private final MessageHandlerMethodFactory handlerMethodFactory;
@@ -39,6 +40,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
                                boolean autoStartup,
                                @Nullable MqttListenerErrorHandler errorHandler,
                                @Nullable MqttAckMode ackMode,
+                               @Nullable Integer concurrency,
                                Supplier<Object> beanSupplier,
                                Method method,
                                MessageHandlerMethodFactory handlerMethodFactory) {
@@ -49,6 +51,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
         this.autoStartup = autoStartup;
         this.errorHandler = errorHandler;
         this.ackMode = ackMode;
+        this.concurrency = concurrency;
         this.beanSupplier = beanSupplier;
         this.method = method;
         this.handlerMethodFactory = handlerMethodFactory;
@@ -84,6 +87,12 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
     @Nullable
     public MqttAckMode getAckMode() {
         return ackMode;
+    }
+
+    @Override
+    @Nullable
+    public Integer getConcurrency() {
+        return concurrency;
     }
 
     /** Returns the annotated method. */

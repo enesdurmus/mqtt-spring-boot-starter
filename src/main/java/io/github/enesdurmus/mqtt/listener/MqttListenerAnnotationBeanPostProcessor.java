@@ -93,7 +93,8 @@ public class MqttListenerAnnotationBeanPostProcessor
                         MessageHandlerMethodFactory.class);
 
         for (ListenerMethod listener : detected) {
-            registrar.registerEndpoint(createEndpoint(listener, handlerMethodFactory));
+            registrar.registerEndpoint(createEndpoint(listener, handlerMethodFactory),
+                    resolveContainerFactory(listener.annotation().containerFactory()));
         }
         detected.clear();
 
@@ -120,6 +121,7 @@ public class MqttListenerAnnotationBeanPostProcessor
                 resolveBoolean(annotation.autoStartup(), true),
                 resolveErrorHandler(annotation.errorHandler()),
                 resolveAckMode(annotation.ackMode(), listener.method()),
+                resolveConcurrency(annotation.concurrency(), listener.method()),
                 () -> beanFactory.getBean(listener.beanName()),
                 listener.method(),
                 factory);
@@ -161,6 +163,31 @@ public class MqttListenerAnnotationBeanPostProcessor
             return null;
         }
         return beanFactory.getBean(resolved, MqttListenerErrorHandler.class);
+    }
+
+    @Nullable
+    private MqttListenerContainerFactory resolveContainerFactory(String beanName) {
+        String resolved = resolveExpression(beanName);
+        return StringUtils.hasText(resolved)
+                ? beanFactory.getBean(resolved, MqttListenerContainerFactory.class)
+                : null;
+    }
+
+    @Nullable
+    private Integer resolveConcurrency(String value, Method method) {
+        String resolved = resolveExpression(value);
+        if (!StringUtils.hasText(resolved)) {
+            return null;
+        }
+        int concurrency;
+        try {
+            concurrency = Integer.parseInt(resolved.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalStateException(
+                    "@MqttListener on " + method + " has a concurrency that is not a number: [" + resolved + "]", e);
+        }
+        Assert.state(concurrency > 0, () -> "@MqttListener concurrency on " + method + " must be at least 1");
+        return concurrency;
     }
 
     @Nullable

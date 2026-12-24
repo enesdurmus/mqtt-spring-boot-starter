@@ -58,6 +58,28 @@ class MqttListenerRegistrationTests {
     }
 
     @Test
+    void failsFastOnAnUnknownAckMode() {
+        runner.withUserConfiguration(AckModeListener.class).withPropertyValues("app.ack=sometimes").run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).hasMessageContaining("unknown ackMode [sometimes]");
+        });
+    }
+
+    @Test
+    void acceptsAnAckModePlaceholder() {
+        runner.withUserConfiguration(AckModeListener.class).withPropertyValues("app.ack=on-receipt")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class AckModeListener {
+
+        @MqttListener(topics = "t", ackMode = "${app.ack}")
+        void onMessage(@Payload String payload) {
+        }
+    }
+
+    @Test
     void failsFastOnDuplicateListenerIds() {
         runner.withUserConfiguration(DuplicateIds.class).run(context -> {
             assertThat(context).hasFailed();

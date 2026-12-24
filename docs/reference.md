@@ -9,6 +9,7 @@ Everything the starter does, in detail. For a quick start see the [README](../RE
   - [Topic placeholders](#topic-placeholders)
   - [Multiple listeners on one topic](#multiple-listeners-on-one-topic)
   - [Shared subscriptions](#shared-subscriptions)
+  - [Acknowledging messages](#acknowledging-messages)
 - [Retained messages](#retained-messages)
   - [Publishing retained messages](#publishing-retained-messages)
   - [Controlling the replay on subscribe](#controlling-the-replay-on-subscribe)
@@ -71,6 +72,7 @@ That is all that is required. Without `mqtt.url` the starter stays inactive.
 | `mqtt.listener.queue-capacity` | Queued messages awaiting a thread | `100` |
 | `mqtt.listener.shutdown-timeout` | Wait for in-flight messages at shutdown | `30s` |
 | `mqtt.listener.overflow` | `block` or `drop` a message when every thread is busy and the queue is full | `block` |
+| `mqtt.listener.ack-mode` | When QoS 1 messages are acknowledged: `after-processing`, `on-receipt` or `manual` | `after-processing` |
 | `mqtt.publisher.await-delivery` | Block publishes until the broker acknowledges | `true` |
 | `mqtt.will.topic` | Last Will topic (empty disables the will) | - |
 | `mqtt.will.payload` / `mqtt.will.qos` / `mqtt.will.retained` | Last Will message | `""` / `0` / `false` |
@@ -101,6 +103,7 @@ public void onEvent(@Topic String topic,
 | `@Headers Map<String, Object>` | All headers |
 | `Message<byte[]>` | The raw Spring message |
 | `MqttMessageHeaderAccessor` | Typed access to every MQTT header at once |
+| `MqttAcknowledgement` | Acknowledges the message, in [manual mode](#acknowledging-messages) |
 
 `@Valid` on a `@Payload` parameter is honoured when a `Validator` bean is present.
 
@@ -134,6 +137,29 @@ void onOrderCreated(@Topic String topic, @Payload Order order) { }
 ```
 
 `@Topic` binds the published topic (`orders/17/created`), not the filter.
+
+### Acknowledging messages
+
+`ackMode` on `@MqttListener`, or `mqtt.listener.ack-mode` for all listeners, decides when a QoS 1
+message is acknowledged:
+
+- **`after-processing` (default):** once the listener returns, or once the error handler has dealt
+  with its exception.
+- **`on-receipt`:** before the listener runs.
+- **`manual`:** when the listener calls `acknowledge()`, from any thread. If the listener throws,
+  the message is acknowledged after the error handler returns.
+
+```java
+@MqttListener(topics = "orders/#", qos = 1, ackMode = "manual")
+public void onOrder(@Payload Order order, MqttAcknowledgement acknowledgement) {
+    orders.saveAsync(order).thenRun(acknowledgement::acknowledge);
+}
+```
+
+MQTT requires acknowledgements in arrival order, so a message that is never acknowledged holds back
+all later ones, and the broker stops sending after `mqtt.receive-maximum` messages. The broker
+redelivers unacknowledged messages only when a
+[persistent session](#persistent-sessions) reconnects.
 
 ## Retained messages
 
@@ -367,8 +393,10 @@ Point the liveness probe at `/actuator/health/liveness`, not at `/actuator/healt
 
 **Receiving**
 
-- A QoS 1 or 2 message is acknowledged when it is handed to a listener thread. A message still
-  being processed when the application stops abruptly is not redelivered.
+- A QoS 1 message is [acknowledged](#acknowledging-messages) after processing. With a persistent
+  session, a message whose processing a crash interrupted is redelivered.
+- A QoS 2 message is acknowledged on arrival. A crash during processing loses it.
+- Shutdown waits up to `mqtt.listener.shutdown-timeout` for messages in progress.
 - A listener exception does not cause a redelivery; handle it in the error handler.
 - QoS 1 can deliver a message twice, so listeners should be idempotent.
 
@@ -387,6 +415,8 @@ Point the liveness probe at `/actuator/health/liveness`, not at `/actuator/healt
   absent.
 - `JacksonMqttMessageConverterFactory.create(...)` now takes a Jackson 3 `JsonMapper`. The Jackson 2
   variant moved to `Jackson2MqttMessageConverterFactory`, deprecated for removal.
+- **QoS 1 messages are acknowledged after processing** instead of on arrival. Set
+  `mqtt.listener.ack-mode=on-receipt` to keep the 2.x behaviour.
 - `MqttHealthIndicator` implements Spring Boot 4's
   `org.springframework.boot.health.contributor.HealthIndicator`.
 - **A saturated listener pool now holds back deliveries instead of dropping messages.** Set

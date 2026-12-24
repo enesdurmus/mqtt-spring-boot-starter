@@ -1,7 +1,10 @@
 package io.github.enesdurmus.mqtt.listener;
 
 import io.github.enesdurmus.mqtt.MqttListenerOverflowException;
+import io.github.enesdurmus.mqtt.core.AcknowledgingMessageHandler;
+import io.github.enesdurmus.mqtt.core.MqttAcknowledgement;
 import io.github.enesdurmus.mqtt.core.MqttHeaders;
+import io.github.enesdurmus.mqtt.core.MqttMessageHeaderAccessor;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionManager;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionOptions;
 
@@ -141,6 +144,10 @@ class DefaultMqttListenerContainerTests {
             handlers.get(topicFilter).handleMessage(message);
         }
 
+        void deliver(String topicFilter, Message<?> message, MqttAcknowledgement acknowledgement) {
+            ((AcknowledgingMessageHandler) handlers.get(topicFilter)).handleMessage(message, acknowledgement);
+        }
+
         @Override
         public SubscriptionHandle subscribe(String topicFilter, MqttSubscriptionOptions options,
                                             MessageHandler handler) {
@@ -150,6 +157,64 @@ class DefaultMqttListenerContainerTests {
             handlers.put(topicFilter, handler);
             return () -> handlers.remove(topicFilter);
         }
+    }
+
+    private List<String> acknowledgementOrder(MqttAckMode mode, boolean fail) {
+        List<String> events = new ArrayList<>();
+        SimpleMqttListenerEndpoint endpoint = SimpleMqttListenerEndpoint.builder("t")
+                .id("a")
+                .ackMode(mode)
+                .messageHandler(message -> {
+                    events.add("handled");
+                    if (fail) {
+                        throw new IllegalStateException("boom");
+                    }
+                })
+                .build();
+        List<Runnable> tasks = new ArrayList<>();
+        DefaultMqttListenerContainer container = new DefaultMqttListenerContainer(endpoint, subscriptions,
+                tasks::add, (message, exception) -> events.add("error"));
+        container.start();
+
+        subscriptions.deliver("t", MessageBuilder.withPayload("payload").build(), () -> events.add("acknowledged"));
+        tasks.forEach(Runnable::run);
+        return events;
+    }
+
+    @Test
+    void afterProcessingAcknowledgesOnceTheListenerOrErrorHandlerIsDone() {
+        assertThat(acknowledgementOrder(MqttAckMode.AFTER_PROCESSING, false))
+                .containsExactly("handled", "acknowledged");
+        assertThat(acknowledgementOrder(MqttAckMode.AFTER_PROCESSING, true))
+                .containsExactly("handled", "error", "acknowledged");
+        assertThat(acknowledgementOrder(null, false)).containsExactly("handled", "acknowledged");
+    }
+
+    @Test
+    void onReceiptAcknowledgesBeforeProcessing() {
+        assertThat(acknowledgementOrder(MqttAckMode.ON_RECEIPT, false).get(0)).isEqualTo("acknowledged");
+    }
+
+    @Test
+    void manualLeavesASuccessfulMessageToTheListener() {
+        assertThat(acknowledgementOrder(MqttAckMode.MANUAL, false)).containsExactly("handled");
+        assertThat(acknowledgementOrder(MqttAckMode.MANUAL, true))
+                .containsExactly("handled", "error", "acknowledged");
+    }
+
+    @Test
+    void manualHandlersFindTheAcknowledgementInTheHeaders() {
+        List<String> events = new ArrayList<>();
+        SimpleMqttListenerEndpoint endpoint = SimpleMqttListenerEndpoint.builder("t")
+                .ackMode(MqttAckMode.MANUAL)
+                .messageHandler(message -> MqttMessageHeaderAccessor.wrap(message).getAcknowledgement().acknowledge())
+                .build();
+        DefaultMqttListenerContainer container = container(endpoint);
+        container.start();
+
+        subscriptions.deliver("t", MessageBuilder.withPayload("payload").build(), () -> events.add("acknowledged"));
+
+        assertThat(events).containsExactly("acknowledged");
     }
 
     @Test

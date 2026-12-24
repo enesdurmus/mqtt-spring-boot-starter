@@ -14,6 +14,7 @@ public class DefaultMqttListenerContainerFactory implements MqttListenerContaine
     private final TaskExecutor taskExecutor;
     private final MqttListenerErrorHandler errorHandler;
     private final @Nullable ExecutorConfigurationSupport ownedExecutor;
+    private MqttAckMode ackMode = MqttAckMode.AFTER_PROCESSING;
 
     public DefaultMqttListenerContainerFactory(MqttSubscriptionManager subscriptionManager,
                                                TaskExecutor taskExecutor,
@@ -42,7 +43,13 @@ public class DefaultMqttListenerContainerFactory implements MqttListenerContaine
 
     @Override
     public MqttListenerContainer createContainer(MqttListenerEndpoint endpoint) {
-        return new DefaultMqttListenerContainer(endpoint, subscriptionManager, taskExecutor, errorHandler);
+        return new DefaultMqttListenerContainer(endpoint, subscriptionManager, taskExecutor, errorHandler, ackMode);
+    }
+
+    /** Sets the mode for listeners that do not choose one. Defaults to after-processing. */
+    public void setAckMode(MqttAckMode ackMode) {
+        Assert.notNull(ackMode, "ackMode must not be null");
+        this.ackMode = ackMode;
     }
 
     public TaskExecutor getTaskExecutor() {

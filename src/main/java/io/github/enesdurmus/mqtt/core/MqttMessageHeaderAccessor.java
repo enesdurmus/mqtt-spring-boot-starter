@@ -74,6 +74,12 @@ public class MqttMessageHeaderAccessor extends MessageHeaderAccessor {
         return getHeader(MqttHeaders.LISTENER_ID, String.class);
     }
 
+    /** Present only in manual acknowledgement mode. */
+    @Nullable
+    public MqttAcknowledgement getAcknowledgement() {
+        return getHeader(MqttHeaders.ACKNOWLEDGEMENT, MqttAcknowledgement.class);
+    }
+
     @SuppressWarnings("unchecked")
     public Map<String, String> getUserProperties() {
         Object value = getHeader(MqttHeaders.USER_PROPERTIES);

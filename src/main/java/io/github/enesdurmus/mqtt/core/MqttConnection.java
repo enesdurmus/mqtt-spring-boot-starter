@@ -245,6 +245,26 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         this.messageListener = messageListener;
     }
 
+    /**
+     * Whether received messages stay unacknowledged until {@link #acknowledge(int, int)} is called,
+     * instead of being acknowledged when the message listener returns.
+     */
+    public void setManualAcks(boolean manualAcks) {
+        client.setManualAcks(manualAcks);
+    }
+
+    /** Acknowledges a message received on the current connection; does nothing while disconnected. */
+    public void acknowledge(int messageId, int qos) {
+        if (!client.isConnected()) {
+            return;
+        }
+        try {
+            client.messageArrivedComplete(messageId, qos);
+        } catch (MqttException e) {
+            log.warn("Failed to acknowledge message [{}]: {}", messageId, e.getMessage());
+        }
+    }
+
     public IMqttToken subscribe(MqttSubscription subscription) {
         return subscribe(subscription, null);
     }

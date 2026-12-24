@@ -30,6 +30,12 @@ public interface MqttListenerEndpoint {
     @Nullable
     MqttListenerErrorHandler getErrorHandler();
 
+    /** Acknowledgement mode of this endpoint, or {@code null} to use the container factory's. */
+    @Nullable
+    default MqttAckMode getAckMode() {
+        return null;
+    }
+
     /** Creates the handler invoked for each message. Called once, when the container starts. */
     MessageHandler createMessageHandler();
 }

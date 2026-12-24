@@ -13,6 +13,9 @@ new features land in 3.x (Spring Boot 4).
 
 - Closing the application while a connect attempt is in progress no longer leaves the client open
   and the `file` persistence directory locked (#66).
+- Restarting an application with a persistent session no longer loses the messages published in the
+  meantime. Shutdown used to unsubscribe from every topic, and queued messages could arrive before
+  the listeners were registered (#70).
 
 ## [2.0.1] - 2026-12-23
 

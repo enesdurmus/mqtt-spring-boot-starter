@@ -24,6 +24,7 @@ import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -82,6 +83,33 @@ class MqttConnectionRecoveryIT {
                 assertDelivered(context, "after-restart");
             }
         });
+    }
+
+    @Test
+    void messagesPublishedWhileTheApplicationIsDownArriveAfterARestart() {
+        try (HiveMQContainer broker = broker()) {
+            broker.start();
+            ApplicationContextRunner durable = runner.withPropertyValues(
+                    "mqtt.fail-fast=true",
+                    "mqtt.clean-start=false",
+                    "mqtt.session-expiry-interval=10m");
+            durable.run(context -> assertDelivered(context, "before-restart"));
+
+            new ApplicationContextRunner()
+                    .withConfiguration(AutoConfigurations.of(MqttAutoConfiguration.class))
+                    .withPropertyValues(
+                            "mqtt.url=tcp://" + DockerClientFactory.instance().dockerHostIpAddress() + ":" + port,
+                            "mqtt.fail-fast=true")
+                    .run(context -> {
+                        for (int i = 0; i < 20; i++) {
+                            context.getBean(MqttOperations.class).publish("recovery/probe", "offline-" + i, 1);
+                        }
+                    });
+
+            durable.run(context -> await().atMost(TIMEOUT).untilAsserted(() ->
+                    assertThat(context.getBean(Received.class).payloads)
+                            .contains(IntStream.range(0, 20).mapToObj(i -> "offline-" + i).toArray(String[]::new))));
+        }
     }
 
     private static void assertDelivered(AssertableApplicationContext context, String payload) {

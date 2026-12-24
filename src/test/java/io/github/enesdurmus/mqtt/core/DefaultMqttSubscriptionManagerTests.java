@@ -415,6 +415,44 @@ class DefaultMqttSubscriptionManagerTests {
     }
 
     @Test
+    void aMessageQueuedUnderAnEarlierRunsIdentifierIsRoutedByItsTopic() throws Exception {
+        when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
+        List<Message<?>> received = new ArrayList<>();
+        manager.subscribe("orders/#", MqttSubscriptionOptions.DEFAULTS, received::add);
+        int unknownIdentifier = identifiers().get(0) + 100;
+
+        deliver("orders/1", "x", unknownIdentifier);
+
+        assertThat(received).hasSize(1);
+    }
+
+    @Test
+    void startingAppliesListenersRegisteredBeforeTheConnection() {
+        when(connection.isConnected()).thenReturn(false);
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        verify(connection, never()).subscribe(any(), nullable(Integer.class));
+
+        when(connection.isConnected()).thenReturn(true);
+        manager.start();
+        manager.onConnected(false);
+
+        verify(connection, times(1)).subscribe(any(), nullable(Integer.class));
+    }
+
+    @Test
+    void startingFailsWhenTheBrokerRejectsASubscription() {
+        when(connection.isConnected()).thenReturn(false);
+        manager.subscribe("a", MqttSubscriptionOptions.DEFAULTS, message -> {
+        });
+        when(connection.isConnected()).thenReturn(true);
+        when(connection.subscribe(any(), nullable(Integer.class)))
+                .thenThrow(new MqttSubscriptionException("not authorized"));
+
+        assertThatThrownBy(manager::start).isInstanceOf(MqttSubscriptionException.class);
+    }
+
+    @Test
     void anIdentifierLeftOverFromAnEarlierSessionCannotMisrouteAMessage() throws Exception {
         when(connection.isSubscriptionIdentifiersAvailable()).thenReturn(true);
         List<Message<?>> received = new ArrayList<>();

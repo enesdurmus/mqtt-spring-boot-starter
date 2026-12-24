@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format follows
 Maintenance line for Spring Boot 3.x. Only bug and security fixes are backported here;
 new features land in 3.x (Spring Boot 4).
 
+### Fixed
+
+- With `mqtt.fail-fast=true`, every subscription is active once the application has started. Messages
+  published right after startup could be missed (#83).
+
 ## [2.0.2] - 2026-12-24
 
 ### Fixed

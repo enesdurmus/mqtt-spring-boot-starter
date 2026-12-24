@@ -349,6 +349,9 @@ When every listener thread is busy and the queue (`mqtt.listener.*`) is full:
 
 - **`block` (default):** deliveries pause until a thread is free, and nothing is lost. A listener
   must therefore not wait for another MQTT message, such as a reply, to arrive.
+  Broker acknowledgements can be held up the same way: if every listener publishes at QoS 1 or 2
+  under sustained load, publishing can time out after `mqtt.action-timeout`. Set
+  `mqtt.publisher.await-delivery: false` in such an application. `@SendTo` replies never wait.
 - **`drop`:** the message is discarded and reported to the error handler as an
   `MqttListenerOverflowException`.
 

@@ -72,6 +72,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
     private volatile boolean everConnected;
     private @Nullable ScheduledFuture<?> pendingConnect;
 
+    /** Creates a connection with its own scheduler and event thread. */
     public MqttConnection(String clientId,
                           MqttAsyncClient client,
                           MqttConnectionOptions options,
@@ -79,6 +80,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         this(clientId, client, options, settings, null, null);
     }
 
+    /** Creates a connection that schedules its retries on {@code scheduler}. */
     public MqttConnection(String clientId,
                           MqttAsyncClient client,
                           MqttConnectionOptions options,
@@ -87,6 +89,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         this(clientId, client, options, settings, scheduler, null);
     }
 
+    /** Creates a connection. A {@code null} scheduler or executor is replaced by an internal one. */
     public MqttConnection(String clientId,
                           MqttAsyncClient client,
                           MqttConnectionOptions options,
@@ -140,18 +143,22 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         return listeners.remove(listener);
     }
 
+    /** Returns the client identifier sent to the broker. */
     public String getClientId() {
         return clientId;
     }
 
+    /** Whether the broker has accepted the current connection. */
     public boolean isConnected() {
         return client.isConnected() && subscriptionIdentifiersAvailable != null;
     }
 
+    /** Whether subscriptions on the current connection can carry an MQTT 5 subscription identifier. */
     public boolean isSubscriptionIdentifiersAvailable() {
         return options.useSubscriptionIdentifiers() && Boolean.TRUE.equals(subscriptionIdentifiersAvailable);
     }
 
+    /** Returns a number that changes whenever a connection ends, identifying the current one. */
     public long getConnectionEpoch() {
         return connectionEpoch.get();
     }
@@ -265,10 +272,12 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         }
     }
 
+    /** Subscribes and waits for the broker to grant it. */
     public IMqttToken subscribe(MqttSubscription subscription) {
         return subscribe(subscription, null);
     }
 
+    /** Subscribes with a subscription identifier and waits for the broker to grant it. */
     public IMqttToken subscribe(MqttSubscription subscription, @Nullable Integer subscriptionIdentifier) {
         Assert.notNull(subscription, "subscription must not be null");
         org.eclipse.paho.mqttv5.common.packet.MqttProperties properties = null;
@@ -287,6 +296,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         }
     }
 
+    /** Unsubscribes and waits for the broker to confirm it. */
     public void unsubscribe(String topicFilter) {
         try {
             client.unsubscribe(topicFilter).waitForCompletion(settings.getActionTimeout().toMillis());
@@ -296,6 +306,7 @@ public class MqttConnection implements SmartLifecycle, DisposableBean {
         }
     }
 
+    /** Publishes a message, waiting for the broker to acknowledge it if {@code awaitDelivery} is set. */
     public void publish(String topic, org.eclipse.paho.mqttv5.common.MqttMessage message, boolean awaitDelivery) {
         try {
             IMqttToken token = client.publish(topic, message);

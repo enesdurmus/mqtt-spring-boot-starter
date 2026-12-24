@@ -7,8 +7,11 @@ package io.github.enesdurmus.mqtt.core;
  */
 public final class MqttPhases {
 
+    /** Listener containers. */
     public static final int LISTENERS = Integer.MAX_VALUE - 3000;
+    /** The broker connection. */
     public static final int CONNECTION = Integer.MAX_VALUE - 2000;
+    /** Subscribing at the broker, and finishing received messages on shutdown. */
     public static final int SUBSCRIPTIONS = Integer.MAX_VALUE - 1000;
 
     private MqttPhases() {

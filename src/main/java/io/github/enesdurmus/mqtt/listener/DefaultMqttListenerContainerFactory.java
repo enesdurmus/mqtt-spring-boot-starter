@@ -8,6 +8,7 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.concurrent.ExecutorConfigurationSupport;
 import org.springframework.util.Assert;
 
+/** Creates {@link DefaultMqttListenerContainer}s that share an executor and a default error handler. */
 public class DefaultMqttListenerContainerFactory implements MqttListenerContainerFactory, DisposableBean {
 
     private final MqttSubscriptionManager subscriptionManager;
@@ -16,6 +17,7 @@ public class DefaultMqttListenerContainerFactory implements MqttListenerContaine
     private final @Nullable ExecutorConfigurationSupport ownedExecutor;
     private MqttAckMode ackMode = MqttAckMode.AFTER_PROCESSING;
 
+    /** Creates a factory that uses {@code taskExecutor} without managing its lifecycle. */
     public DefaultMqttListenerContainerFactory(MqttSubscriptionManager subscriptionManager,
                                                TaskExecutor taskExecutor,
                                                MqttListenerErrorHandler errorHandler) {
@@ -35,6 +37,7 @@ public class DefaultMqttListenerContainerFactory implements MqttListenerContaine
         this.ownedExecutor = ownedExecutor;
     }
 
+    /** Creates a factory that shuts {@code executor} down when it is destroyed. */
     public static <E extends ExecutorConfigurationSupport & TaskExecutor> DefaultMqttListenerContainerFactory
     withOwnedExecutor(MqttSubscriptionManager subscriptionManager, E executor, MqttListenerErrorHandler errorHandler) {
         Assert.notNull(executor, "executor must not be null");
@@ -52,6 +55,7 @@ public class DefaultMqttListenerContainerFactory implements MqttListenerContaine
         this.ackMode = ackMode;
     }
 
+    /** Returns the executor listeners run on. */
     public TaskExecutor getTaskExecutor() {
         return taskExecutor;
     }

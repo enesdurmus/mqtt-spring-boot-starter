@@ -28,6 +28,11 @@ public class MqttTemplate extends AbstractMessageSendingTemplate<String> impleme
     private final MqttConnection connection;
     private final boolean awaitDelivery;
 
+    /**
+     * Creates a template.
+     *
+     * @param awaitDelivery whether publishing waits for the broker to acknowledge the message
+     */
     public MqttTemplate(MqttConnection connection, boolean awaitDelivery) {
         this.connection = connection;
         this.awaitDelivery = awaitDelivery;

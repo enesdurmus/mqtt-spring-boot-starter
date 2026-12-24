@@ -11,5 +11,6 @@ import org.eclipse.paho.mqttv5.client.MqttConnectionOptions;
 @FunctionalInterface
 public interface MqttConnectionOptionsCustomizer {
 
+    /** Changes the options before the client connects. */
     void customize(MqttConnectionOptions options);
 }

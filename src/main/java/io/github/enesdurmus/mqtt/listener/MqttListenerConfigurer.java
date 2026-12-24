@@ -25,5 +25,6 @@ import io.github.enesdurmus.mqtt.annotation.MqttListener;
 @FunctionalInterface
 public interface MqttListenerConfigurer {
 
+    /** Registers endpoints or replaces listener infrastructure. Called once during startup. */
     void configureMqttListeners(MqttListenerEndpointRegistrar registrar);
 }

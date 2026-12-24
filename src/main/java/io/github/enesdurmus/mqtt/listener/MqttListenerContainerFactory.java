@@ -7,5 +7,6 @@ package io.github.enesdurmus.mqtt.listener;
 @FunctionalInterface
 public interface MqttListenerContainerFactory {
 
+    /** Creates a stopped container for the endpoint. */
     MqttListenerContainer createContainer(MqttListenerEndpoint endpoint);
 }

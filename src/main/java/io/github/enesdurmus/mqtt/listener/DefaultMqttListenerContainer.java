@@ -38,6 +38,7 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
     private final List<MqttSubscriptionManager.SubscriptionHandle> handles = new ArrayList<>();
     private volatile boolean running;
 
+    /** Creates a container that acknowledges after processing by default. */
     public DefaultMqttListenerContainer(MqttListenerEndpoint endpoint,
                                         MqttSubscriptionManager subscriptionManager,
                                         TaskExecutor taskExecutor,

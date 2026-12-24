@@ -10,7 +10,9 @@ import java.util.List;
  */
 public interface MqttListenerContainer extends SmartLifecycle {
 
+    /** Returns the id the listener is registered under. */
     String getListenerId();
 
+    /** Returns the topic filters the listener subscribes to. */
     List<String> getTopics();
 }

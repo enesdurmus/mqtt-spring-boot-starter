@@ -1,5 +1,7 @@
 package io.github.enesdurmus.mqtt.core;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Observes the state of an {@link MqttConnection}.
  *
@@ -11,14 +13,18 @@ package io.github.enesdurmus.mqtt.core;
 public interface MqttConnectionListener {
 
     /**
+     * Called when a connection is established.
+     *
      * @param reconnect {@code true} when this is a re-establishment rather than the first connect
      */
     default void onConnected(boolean reconnect) {
     }
 
     /**
+     * Called when the connection ends.
+     *
      * @param cause the failure that closed the connection, or {@code null} on a clean disconnect
      */
-    default void onDisconnected(Throwable cause) {
+    default void onDisconnected(@Nullable Throwable cause) {
     }
 }

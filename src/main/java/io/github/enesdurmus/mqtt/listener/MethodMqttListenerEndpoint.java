@@ -86,6 +86,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
         return ackMode;
     }
 
+    /** Returns the annotated method. */
     public Method getMethod() {
         return method;
     }

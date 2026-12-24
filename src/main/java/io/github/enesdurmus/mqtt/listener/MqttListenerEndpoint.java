@@ -16,11 +16,13 @@ import java.util.List;
  */
 public interface MqttListenerEndpoint {
 
+    /** Unique id of the listener. */
     String getId();
 
     /** Resolved topic filters, never empty. */
     List<String> getTopics();
 
+    /** Options every topic is subscribed with. */
     MqttSubscriptionOptions getSubscriptionOptions();
 
     /** Whether the owning container subscribes as soon as the context starts. */

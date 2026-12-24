@@ -2,6 +2,7 @@ package io.github.enesdurmus.mqtt;
 
 import io.github.enesdurmus.mqtt.annotation.MqttListener;
 import io.github.enesdurmus.mqtt.autoconfigure.MqttAutoConfiguration;
+import io.github.enesdurmus.mqtt.core.MqttAcknowledgement;
 import io.github.enesdurmus.mqtt.core.MqttConnection;
 import io.github.enesdurmus.mqtt.core.MqttOperations;
 
@@ -10,6 +11,7 @@ import com.github.dockerjava.api.model.PortBinding;
 import com.github.dockerjava.api.model.Ports;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.assertj.AssertableApplicationContext;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -109,6 +111,76 @@ class MqttConnectionRecoveryIT {
             durable.run(context -> await().atMost(TIMEOUT).untilAsserted(() ->
                     assertThat(context.getBean(Received.class).payloads)
                             .contains(IntStream.range(0, 20).mapToObj(i -> "offline-" + i).toArray(String[]::new))));
+        }
+    }
+
+    @Test
+    void anUnacknowledgedMessageIsDeliveredAgainAfterARestart() {
+        try (HiveMQContainer broker = broker()) {
+            broker.start();
+            ApplicationContextRunner durable = new ApplicationContextRunner()
+                    .withConfiguration(AutoConfigurations.of(MqttAutoConfiguration.class))
+                    .withUserConfiguration(ManualConfiguration.class)
+                    .withPropertyValues(
+                            "mqtt.url=tcp://" + DockerClientFactory.instance().dockerHostIpAddress() + ":" + port,
+                            "mqtt.client-id=manual-it",
+                            "mqtt.fail-fast=true",
+                            "mqtt.clean-start=false",
+                            "mqtt.session-expiry-interval=10m",
+                            "mqtt.listener.shutdown-timeout=1s");
+
+            durable.withPropertyValues("test.acknowledge=false").run(context -> {
+                context.getBean(MqttOperations.class).publish("recovery/manual", "order-1", 1);
+                await().atMost(TIMEOUT).untilAsserted(() ->
+                        assertThat(context.getBean(Received.class).payloads).containsExactly("order-1"));
+            });
+            durable.withPropertyValues("test.acknowledge=true").run(context ->
+                    await().atMost(TIMEOUT).untilAsserted(() ->
+                            assertThat(context.getBean(Received.class).payloads).containsExactly("order-1")));
+            durable.withPropertyValues("test.acknowledge=true").run(context -> {
+                context.getBean(MqttOperations.class).publish("recovery/manual", "order-2", 1);
+                await().atMost(TIMEOUT).untilAsserted(() ->
+                        assertThat(context.getBean(Received.class).payloads).containsExactly("order-2"));
+            });
+        }
+    }
+
+    @Test
+    void moreMessagesThanReceiveMaximumKeepFlowing() {
+        try (HiveMQContainer broker = broker()) {
+            broker.start();
+            runner.withPropertyValues("mqtt.fail-fast=true", "mqtt.receive-maximum=5").run(context -> {
+                for (int i = 0; i < 100; i++) {
+                    context.getBean(MqttOperations.class).publish("recovery/probe", "m" + i, 1);
+                }
+                await().atMost(TIMEOUT).untilAsserted(() ->
+                        assertThat(context.getBean(Received.class).payloads).hasSize(100).doesNotHaveDuplicates());
+            });
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ManualConfiguration {
+
+        @Bean
+        Received received() {
+            return new Received();
+        }
+
+        @Bean
+        ManualListener manualListener(Received received, @Value("${test.acknowledge}") boolean acknowledge) {
+            return new ManualListener(received, acknowledge);
+        }
+    }
+
+    record ManualListener(Received received, boolean acknowledge) {
+
+        @MqttListener(topics = "recovery/manual", qos = 1, ackMode = "manual")
+        void onMessage(String payload, MqttAcknowledgement acknowledgement) {
+            received.payloads.add(payload);
+            if (acknowledge) {
+                acknowledgement.acknowledge();
+            }
         }
     }
 

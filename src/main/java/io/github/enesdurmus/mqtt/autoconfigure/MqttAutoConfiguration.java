@@ -18,6 +18,7 @@ import io.github.enesdurmus.mqtt.listener.MqttListenerEndpointRegistry;
 import io.github.enesdurmus.mqtt.listener.MqttListenerErrorHandler;
 import io.github.enesdurmus.mqtt.support.Jackson2MqttMessageConverterFactory;
 import io.github.enesdurmus.mqtt.support.JacksonMqttMessageConverterFactory;
+import io.github.enesdurmus.mqtt.support.MqttAcknowledgementArgumentResolver;
 import io.github.enesdurmus.mqtt.support.MqttHeaderAccessorArgumentResolver;
 import io.github.enesdurmus.mqtt.support.MqttMessageConverters;
 import io.github.enesdurmus.mqtt.support.TopicMethodArgumentResolver;
@@ -117,8 +118,8 @@ public class MqttAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
-    MqttSubscriptionManager mqttSubscriptionManager(MqttConnection connection) {
-        return DefaultMqttSubscriptionManager.create(connection);
+    MqttSubscriptionManager mqttSubscriptionManager(MqttConnection connection, MqttProperties properties) {
+        return DefaultMqttSubscriptionManager.create(connection, properties.getListener().getShutdownTimeout());
     }
 
     @Bean
@@ -171,11 +172,12 @@ public class MqttAutoConfiguration {
             MqttListenerErrorHandler errorHandler,
             MqttProperties properties) {
         TaskExecutor custom = customExecutor.getIfAvailable();
-        if (custom != null) {
-            return new DefaultMqttListenerContainerFactory(subscriptionManager, custom, errorHandler);
-        }
-        return DefaultMqttListenerContainerFactory.withOwnedExecutor(
-                subscriptionManager, listenerExecutor(properties), errorHandler);
+        DefaultMqttListenerContainerFactory factory = custom != null
+                ? new DefaultMqttListenerContainerFactory(subscriptionManager, custom, errorHandler)
+                : DefaultMqttListenerContainerFactory.withOwnedExecutor(
+                        subscriptionManager, listenerExecutor(properties), errorHandler);
+        factory.setAckMode(properties.getListener().getAckMode());
+        return factory;
     }
 
     @Bean
@@ -199,6 +201,7 @@ public class MqttAutoConfiguration {
         List<HandlerMethodArgumentResolver> resolvers = new ArrayList<>();
         resolvers.add(new TopicMethodArgumentResolver());
         resolvers.add(new MqttHeaderAccessorArgumentResolver());
+        resolvers.add(new MqttAcknowledgementArgumentResolver());
         customResolvers.orderedStream().forEach(resolvers::add);
         factory.setCustomArgumentResolvers(resolvers);
 

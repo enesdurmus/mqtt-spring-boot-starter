@@ -1,6 +1,8 @@
 package io.github.enesdurmus.mqtt.listener;
 
 import io.github.enesdurmus.mqtt.MqttListenerOverflowException;
+import io.github.enesdurmus.mqtt.core.AcknowledgingMessageHandler;
+import io.github.enesdurmus.mqtt.core.MqttAcknowledgement;
 import io.github.enesdurmus.mqtt.core.MqttHeaders;
 import io.github.enesdurmus.mqtt.core.MqttPhases;
 import io.github.enesdurmus.mqtt.core.MqttSubscriptionManager;
@@ -30,6 +32,7 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
     private final MqttSubscriptionManager subscriptionManager;
     private final TaskExecutor taskExecutor;
     private final MqttListenerErrorHandler defaultErrorHandler;
+    private final MqttAckMode ackMode;
 
     private final Object lifecycleMonitor = new Object();
     private final List<MqttSubscriptionManager.SubscriptionHandle> handles = new ArrayList<>();
@@ -39,11 +42,21 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
                                         MqttSubscriptionManager subscriptionManager,
                                         TaskExecutor taskExecutor,
                                         MqttListenerErrorHandler defaultErrorHandler) {
+        this(endpoint, subscriptionManager, taskExecutor, defaultErrorHandler, MqttAckMode.AFTER_PROCESSING);
+    }
+
+    /** @param defaultAckMode used when the endpoint does not set a mode of its own */
+    public DefaultMqttListenerContainer(MqttListenerEndpoint endpoint,
+                                        MqttSubscriptionManager subscriptionManager,
+                                        TaskExecutor taskExecutor,
+                                        MqttListenerErrorHandler defaultErrorHandler,
+                                        MqttAckMode defaultAckMode) {
         Assert.notNull(endpoint, "endpoint must not be null");
         Assert.notEmpty(endpoint.getTopics(), "endpoint must declare at least one topic");
         Assert.notNull(subscriptionManager, "subscriptionManager must not be null");
         Assert.notNull(taskExecutor, "taskExecutor must not be null");
         Assert.notNull(defaultErrorHandler, "defaultErrorHandler must not be null");
+        Assert.notNull(defaultAckMode, "defaultAckMode must not be null");
         for (String topic : endpoint.getTopics()) {
             try {
                 MqttTopicFilters.validate(topic);
@@ -58,6 +71,8 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         this.subscriptionManager = subscriptionManager;
         this.taskExecutor = taskExecutor;
         this.defaultErrorHandler = defaultErrorHandler;
+        MqttAckMode endpointAckMode = endpoint.getAckMode();
+        this.ackMode = endpointAckMode != null ? endpointAckMode : defaultAckMode;
     }
 
     @Override
@@ -77,7 +92,8 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
                 return;
             }
             MessageHandler handler = endpoint.createMessageHandler();
-            MessageHandler dispatching = message -> dispatch(handler, message);
+            AcknowledgingMessageHandler dispatching =
+                    (message, acknowledgement) -> dispatch(handler, message, acknowledgement);
             try {
                 for (String topic : endpoint.getTopics()) {
                     handles.add(subscriptionManager.subscribe(topic, endpoint.getSubscriptionOptions(), dispatching));
@@ -118,23 +134,38 @@ public class DefaultMqttListenerContainer implements MqttListenerContainer {
         return MqttPhases.LISTENERS;
     }
 
-    private void dispatch(MessageHandler handler, Message<?> message) {
-        Message<?> tagged = MessageBuilder.fromMessage(message)
-                .setHeader(MqttHeaders.LISTENER_ID, endpoint.getId())
-                .build();
+    private void dispatch(MessageHandler handler, Message<?> message, MqttAcknowledgement acknowledgement) {
+        MessageBuilder<?> builder = MessageBuilder.fromMessage(message)
+                .setHeader(MqttHeaders.LISTENER_ID, endpoint.getId());
+        if (ackMode == MqttAckMode.MANUAL) {
+            builder.setHeader(MqttHeaders.ACKNOWLEDGEMENT, acknowledgement);
+        }
+        Message<?> tagged = builder.build();
         try {
-            taskExecutor.execute(() -> {
-                try {
-                    handler.handleMessage(tagged);
-                } catch (Exception e) {
-                    handleError(tagged, e);
-                }
-            });
+            taskExecutor.execute(() -> process(handler, tagged, acknowledgement));
+            if (ackMode == MqttAckMode.ON_RECEIPT) {
+                acknowledgement.acknowledge();
+            }
         } catch (RejectedExecutionException e) {
             handleError(tagged, new MqttListenerOverflowException(tagged,
                     "Listener [" + endpoint.getId() + "] dropped a message: every listener thread is busy. "
                             + "Raise mqtt.listener.concurrency or mqtt.listener.queue-capacity, "
                             + "or set mqtt.listener.overflow=block", e));
+            acknowledgement.acknowledge();
+        }
+    }
+
+    private void process(MessageHandler handler, Message<?> message, MqttAcknowledgement acknowledgement) {
+        boolean succeeded = false;
+        try {
+            handler.handleMessage(message);
+            succeeded = true;
+        } catch (Exception e) {
+            handleError(message, e);
+        } finally {
+            if (!succeeded || ackMode != MqttAckMode.MANUAL) {
+                acknowledgement.acknowledge();
+            }
         }
     }
 

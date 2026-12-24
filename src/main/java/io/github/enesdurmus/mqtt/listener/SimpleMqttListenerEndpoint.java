@@ -33,6 +33,7 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
     private final MqttSubscriptionOptions subscriptionOptions;
     private final MessageHandler messageHandler;
     private final @Nullable MqttListenerErrorHandler errorHandler;
+    private final @Nullable MqttAckMode ackMode;
     private final boolean autoStartup;
 
     private SimpleMqttListenerEndpoint(Builder builder) {
@@ -41,6 +42,7 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
         this.subscriptionOptions = builder.options.build();
         this.messageHandler = Objects.requireNonNull(builder.messageHandler, "messageHandler is required");
         this.errorHandler = builder.errorHandler;
+        this.ackMode = builder.ackMode;
         this.autoStartup = builder.autoStartup;
     }
 
@@ -75,6 +77,12 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
     }
 
     @Override
+    @Nullable
+    public MqttAckMode getAckMode() {
+        return ackMode;
+    }
+
+    @Override
     public MessageHandler createMessageHandler() {
         return messageHandler;
     }
@@ -86,6 +94,7 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
         private final MqttSubscriptionOptions.Builder options = MqttSubscriptionOptions.builder();
         private @Nullable MessageHandler messageHandler;
         private @Nullable MqttListenerErrorHandler errorHandler;
+        private @Nullable MqttAckMode ackMode;
         private boolean autoStartup = true;
 
         private Builder() {
@@ -132,6 +141,15 @@ public final class SimpleMqttListenerEndpoint implements MqttListenerEndpoint {
 
         public Builder errorHandler(MqttListenerErrorHandler errorHandler) {
             this.errorHandler = errorHandler;
+            return this;
+        }
+
+        /**
+         * With {@link MqttAckMode#MANUAL} the handler finds the acknowledgement in the
+         * {@link io.github.enesdurmus.mqtt.core.MqttHeaders#ACKNOWLEDGEMENT} header.
+         */
+        public Builder ackMode(MqttAckMode ackMode) {
+            this.ackMode = ackMode;
             return this;
         }
 

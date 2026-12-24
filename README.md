@@ -19,6 +19,7 @@ void onReading(@Topic String topic, @Payload Reading reading) {
 - `@MqttListener` methods with `@Payload`, `@Header`, `@Topic` and `@Valid` binding
 - `MqttTemplate` for publishing, with MQTT 5 properties (response topic, correlation data, user
   properties) as message headers
+- Acknowledgement after processing, on receipt or manually
 - Wildcard and shared subscriptions, and control over retained-message replay
 - Starts without a broker, reconnects and restores subscriptions on its own, and holds back
   deliveries when listeners fall behind

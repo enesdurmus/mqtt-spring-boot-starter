@@ -30,6 +30,9 @@ public final class MqttHeaders {
     /** Id of the listener that received the message. */
     public static final String LISTENER_ID = PREFIX + "listenerId";
 
+    /** {@link MqttAcknowledgement} of a message received in manual acknowledgement mode. */
+    public static final String ACKNOWLEDGEMENT = PREFIX + "acknowledgement";
+
     private MqttHeaders() {
     }
 }

@@ -1,5 +1,6 @@
 package io.github.enesdurmus.mqtt.autoconfigure;
 
+import io.github.enesdurmus.mqtt.listener.MqttAckMode;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.jspecify.annotations.Nullable;
@@ -303,6 +304,13 @@ public class MqttProperties {
          */
         private Overflow overflow = Overflow.BLOCK;
 
+        /**
+         * When QoS 1 messages are acknowledged. AFTER_PROCESSING waits for the listener or its
+         * error handler to finish; ON_RECEIPT acknowledges before processing; MANUAL leaves it to
+         * the listener.
+         */
+        private MqttAckMode ackMode = MqttAckMode.AFTER_PROCESSING;
+
         public int getConcurrency() {
             return concurrency;
         }
@@ -341,6 +349,14 @@ public class MqttProperties {
 
         public void setOverflow(Overflow overflow) {
             this.overflow = overflow;
+        }
+
+        public MqttAckMode getAckMode() {
+            return ackMode;
+        }
+
+        public void setAckMode(MqttAckMode ackMode) {
+            this.ackMode = ackMode;
         }
 
         public enum Overflow {

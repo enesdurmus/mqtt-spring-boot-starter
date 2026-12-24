@@ -28,6 +28,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
     private final MqttSubscriptionOptions subscriptionOptions;
     private final boolean autoStartup;
     private final @Nullable MqttListenerErrorHandler errorHandler;
+    private final @Nullable MqttAckMode ackMode;
     private final Supplier<Object> beanSupplier;
     private final Method method;
     private final MessageHandlerMethodFactory handlerMethodFactory;
@@ -37,6 +38,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
                                MqttSubscriptionOptions subscriptionOptions,
                                boolean autoStartup,
                                @Nullable MqttListenerErrorHandler errorHandler,
+                               @Nullable MqttAckMode ackMode,
                                Supplier<Object> beanSupplier,
                                Method method,
                                MessageHandlerMethodFactory handlerMethodFactory) {
@@ -46,6 +48,7 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
         this.subscriptionOptions = subscriptionOptions;
         this.autoStartup = autoStartup;
         this.errorHandler = errorHandler;
+        this.ackMode = ackMode;
         this.beanSupplier = beanSupplier;
         this.method = method;
         this.handlerMethodFactory = handlerMethodFactory;
@@ -75,6 +78,12 @@ public class MethodMqttListenerEndpoint implements MqttListenerEndpoint {
     @Nullable
     public MqttListenerErrorHandler getErrorHandler() {
         return errorHandler;
+    }
+
+    @Override
+    @Nullable
+    public MqttAckMode getAckMode() {
+        return ackMode;
     }
 
     public Method getMethod() {

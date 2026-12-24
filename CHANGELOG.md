@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Acknowledgement modes for QoS 1 messages: `after-processing`, `on-receipt` and `manual`, set with
+  `ackMode` on `@MqttListener` or `mqtt.listener.ack-mode` (#52). Manual listeners take an
+  `MqttAcknowledgement` parameter.
+
+### Changed
+
+- QoS 1 messages are acknowledged after processing by default, so a persistent session redelivers
+  messages interrupted by a crash. They used to be acknowledged on arrival.
+- Shutdown waits for QoS 1 messages in progress before it closes the connection.
+
 ### Fixed
 
 - Restarting an application with a persistent session no longer loses the messages published in the

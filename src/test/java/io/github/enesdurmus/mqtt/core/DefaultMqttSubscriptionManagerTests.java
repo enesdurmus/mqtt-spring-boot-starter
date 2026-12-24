@@ -16,6 +16,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
@@ -450,6 +451,76 @@ class DefaultMqttSubscriptionManagerTests {
                 .thenThrow(new MqttSubscriptionException("not authorized"));
 
         assertThatThrownBy(manager::start).isInstanceOf(MqttSubscriptionException.class);
+    }
+
+    private void deliver(String topic, int id, int qos) throws Exception {
+        org.eclipse.paho.mqttv5.common.MqttMessage message =
+                new org.eclipse.paho.mqttv5.common.MqttMessage(new byte[0]);
+        message.setId(id);
+        message.setQos(qos);
+        router().messageArrived(topic, message);
+    }
+
+    @Test
+    void aMessageIsAcknowledgedAfterEveryAcknowledgingHandler() throws Exception {
+        List<MqttAcknowledgement> acknowledgements = new ArrayList<>();
+        AcknowledgingMessageHandler handler = (message, acknowledgement) -> acknowledgements.add(acknowledgement);
+        manager.subscribe("a/#", MqttSubscriptionOptions.of(1), handler);
+        manager.subscribe("a/b", MqttSubscriptionOptions.of(1), handler);
+
+        deliver("a/b", 9, 1);
+        acknowledgements.get(0).acknowledge();
+        verify(connection, never()).acknowledge(anyInt(), anyInt());
+
+        acknowledgements.get(1).acknowledge();
+        verify(connection).acknowledge(9, 1);
+    }
+
+    @Test
+    void plainFailingAndMissingHandlersAreAcknowledgedOnReturn() throws Exception {
+        manager.subscribe("plain", MqttSubscriptionOptions.of(1), message -> {
+        });
+        AcknowledgingMessageHandler failing = (message, acknowledgement) -> {
+            throw new IllegalStateException("boom");
+        };
+        manager.subscribe("failing", MqttSubscriptionOptions.of(1), failing);
+
+        deliver("plain", 1, 1);
+        deliver("failing", 2, 1);
+        deliver("unknown", 3, 1);
+
+        verify(connection).acknowledge(1, 1);
+        verify(connection).acknowledge(2, 1);
+        verify(connection).acknowledge(3, 1);
+    }
+
+    @Test
+    void onlyQosOneIsAcknowledgedByTheManager() throws Exception {
+        manager.subscribe("t", MqttSubscriptionOptions.of(2), message -> {
+        });
+
+        deliver("t", 0, 0);
+        deliver("t", 4, 2);
+
+        verify(connection, never()).acknowledge(anyInt(), anyInt());
+    }
+
+    @Test
+    void whileStoppingQosOneMessagesAreLeftForTheNextRun() throws Exception {
+        List<Message<?>> received = new ArrayList<>();
+        manager.subscribe("t", MqttSubscriptionOptions.of(1), received::add);
+        manager.stop();
+
+        deliver("t", 1, 1);
+
+        assertThat(received).isEmpty();
+        verify(connection, never()).acknowledge(anyInt(), anyInt());
+
+        manager.start();
+        deliver("t", 1, 1);
+
+        assertThat(received).hasSize(1);
+        verify(connection).acknowledge(1, 1);
     }
 
     @Test

@@ -56,6 +56,14 @@ public @interface MqttListener {
     String errorHandler() default "";
 
     /**
+     * When QoS 1 messages are acknowledged: {@code after-processing}, {@code on-receipt} or
+     * {@code manual}. Defaults to {@code mqtt.listener.ack-mode}.
+     *
+     * @see io.github.enesdurmus.mqtt.listener.MqttAckMode
+     */
+    String ackMode() default "";
+
+    /**
      * Whether this listener subscribes on startup. When {@code false} it is registered but
      * dormant until started through
      * {@link io.github.enesdurmus.mqtt.listener.MqttListenerEndpointRegistry}.

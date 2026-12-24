@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -118,6 +119,7 @@ public class MqttListenerAnnotationBeanPostProcessor
                 options,
                 resolveBoolean(annotation.autoStartup(), true),
                 resolveErrorHandler(annotation.errorHandler()),
+                resolveAckMode(annotation.ackMode(), listener.method()),
                 () -> beanFactory.getBean(listener.beanName()),
                 listener.method(),
                 factory);
@@ -159,6 +161,20 @@ public class MqttListenerAnnotationBeanPostProcessor
             return null;
         }
         return beanFactory.getBean(resolved, MqttListenerErrorHandler.class);
+    }
+
+    @Nullable
+    private MqttAckMode resolveAckMode(String value, Method method) {
+        String resolved = resolveExpression(value);
+        if (!StringUtils.hasText(resolved)) {
+            return null;
+        }
+        String name = resolved.trim().toUpperCase(Locale.ROOT).replace('-', '_');
+        return Arrays.stream(MqttAckMode.values())
+                .filter(mode -> mode.name().equals(name))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("@MqttListener on " + method + " has an unknown ackMode ["
+                        + resolved + "]. Use after-processing, on-receipt or manual."));
     }
 
     private boolean resolveBoolean(String value, boolean defaultValue) {

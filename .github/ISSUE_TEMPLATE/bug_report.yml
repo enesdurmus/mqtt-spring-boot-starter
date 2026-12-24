@@ -21,7 +21,7 @@ body:
     id: starter-version
     attributes:
       label: Starter version
-      placeholder: 3.0.0
+      placeholder: 3.1.0
     validations:
       required: true
   - type: input

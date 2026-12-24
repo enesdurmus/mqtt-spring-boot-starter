@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-24
+
 ### Added
 
 - `concurrency` on `@MqttListener` and `SimpleMqttListenerEndpoint` gives a listener threads of its
@@ -21,7 +23,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - With `mqtt.fail-fast=true`, every subscription is active once the application has started. Messages
-  published right after startup could be missed.
+  published right after startup could be missed (#83).
 
 ## [3.0.0] - 2026-12-24
 
@@ -199,7 +201,8 @@ apart from the new MQTT 5 additions.
 
 Last MQTT 3.1.1 release. See the [release notes](https://github.com/enesdurmus/mqtt-spring-boot-starter/releases).
 
-[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v3.0.0-RC1...v3.0.0
 [3.0.0-RC1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v3.0.0-RC1
 [2.0.1]: https://github.com/enesdurmus/mqtt-spring-boot-starter/compare/v2.0.0...v2.0.1

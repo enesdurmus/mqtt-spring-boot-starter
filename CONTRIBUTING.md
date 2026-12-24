@@ -14,7 +14,7 @@ welcome.
 
 | Branch | Line | Accepts |
 |---|---|---|
-| `main` | 3.0.x, Spring Boot 4 | Everything |
+| `main` | 3.x, Spring Boot 4 | Everything |
 | `2.x` | 2.0.x, Spring Boot 3 | Bug and security fixes only |
 
 Open pull requests against `main`. A maintainer labels fixes that also belong in 2.0.x with
